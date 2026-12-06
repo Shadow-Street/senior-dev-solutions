@@ -124,6 +124,41 @@ security-auditor verdict: approve with follow-ups. No Critical/High.
 - Reviewed OK: `canReadKey`, inline types limited to PDF/raster images with `nosniff` and `attachment` otherwise, byte-sniffed blob types in the viewer, key-only requests from the browser; email links from configuration only and escaped; payment trust model unchanged; `/platform/community-stats` aggregate-only; locked advisor posts no longer send titles and `?preview=member` only lowers access.
 - Product note from the auditor: the dashboard "Traders Joined" figure is a floor (default 670) rather than the real count while members are fewer; on an investment platform that could be read as misleading.
 
+## Social Forum review (2026-11-22)
+
+Review of the forum backend (`/api/forum`, `/api/files` forum rules, SEO routes). All findings fixed in code with tests (`backend/test/forum-hardening.test.js` unless noted). Migration changes: none.
+
+| ID | Sev | Finding | Fix |
+|---|---|---|---|
+| SEC-49 (F1) | High | Community moderators could restore content platform staff had removed, and approve / restore their own posts | `ModerationService.removeContent` records the acting admin in `moderated_by`; restore of staff-removed posts / comments needs a forum admin (`STAFF_REMOVED`); only admins may approve / restore their own content (`OWN_CONTENT`); pin / lock actions no longer overwrite `moderated_by` |
+| SEC-50 (F2) | Medium | Creating a community bypassed the spam / approval filter | Only forum admins and moderators of OFFICIAL communities are exempt; `forum_min_account_age_days_to_create_community` default 3 |
+| SEC-51 (F3) | Low | Moderators added without consent; ban notifications carried free text to non-members; follow notice repeated | Moderators must already be members (`NOT_A_MEMBER`); bans notify members only, with generic wording (reason kept in `ban_reason` and the audit log); follow notification once per pair |
+| SEC-52 (F4) | Low | `DELETE /comments/:id` by a moderator skipped the admin-content guard, reason and audit | Non-author deletes run through `ForumModerationService.modComment` (default reason "Removed by moderator") |
+| SEC-53 (F5) | Low | Community bans not enforced on votes, likes, saves and edits | `assertNotBanned` on vote, save, comment like, post edit |
+| SEC-54 (F6) | Low | Trending tags leaked from followers-only posts and never decayed | Computed from public posts of the last 30 days; `forum_tags` is no longer read |
+| SEC-55 (F7) | Low | SEO shell used string replacement with user text (`$&`, `` $` ``, `$'`) | Function replacements (`forum-seo.test.js`) |
+| SEC-56 (F8) | Low | Banned / suspended authors' content still served by API, feeds, search, trending, sitemaps | Hidden from everyone but forum admins (cached inactive-author set, 30 s); comments become placeholders |
+| SEC-57 (F9) | Low | User search matched the private `name`; Author fallback exposed it | Search handle + display name only; fallback is the handle; automatic handles come from `display_name` only |
+| SEC-58 (F10) | Low | Impersonation: reserved handles, advisor names, look-alike community names | `utils/forumReserved.js` skeleton matching (Cyrillic / Greek look-alikes, 0/1/rn ...); admins exempt |
+| SEC-59 (F11) | Low | No `trust proxy` setting, so per-IP limits see the proxy | `TRUST_PROXY` env (default off); nginx deployments must set `TRUST_PROXY=1` |
+| SEC-60 (F12) | Low | Promised upload controls missing | 30 upload requests / hour / account; folder `forum`: public = images only, private = PDF only |
+
+Informational fixes: sitemap pages past the last one return 404; member recounts lock the community row.
+
+Follow-ups from the re-verification (2026-11-22), all fixed with tests in `backend/test/forum-followups.test.js`:
+
+| ID | Sev | Finding | Fix |
+|---|---|---|---|
+| SEC-61 (N1) | Medium | A community moderator's removal resolved platform reports, so a colluding moderator could then restore | Moderator removals leave Content Moderation reports open (only admin removals resolve them); a non-admin `restore` of content with open reports is refused (`REPORTED_CONTENT`); a removed row with `moderated_by` NULL counts as staff-removed |
+| SEC-62 (F2) | Medium | One person with two accounts could approve their own held posts | Posts held by platform rules in member-created communities can only be approved by forum admins (`ADMIN_APPROVAL_REQUIRED`); moderators may remove them; restore of a post removed while held returns it to `pending` |
+| SEC-63 (N2) | Low | Request-derived origins could be influenced by the Host header | Production refuses to start without `PUBLIC_APP_URL`; the development fallback accepts only localhost / the configured API host, is never cached, and `robots.txt` is rendered in the same scope |
+| SEC-64 (N3) | Low | Relation feeds could scan many batches | At most 10 batches per request; 60 requests a minute per account on `/feed/saved` and `/feed/discussions` |
+| SEC-65 (N4) | Low | An expired access cookie answered 401 on public reads | Only an expired `Authorization: Bearer` token is a 401; a cookie-only expired token is a guest; `/auth/refresh` without a refresh token clears the stale access cookie |
+| SEC-66 (F3) | Low | Follow notification dedupe keyed by a mutable handle | Keyed by follower id stored in the notification `data` |
+| SEC-67 (F8) | Low | Inactive accounts still shown in follower / following / member / moderator lists and SEO top comments; capped id list | Filtered per page with one query; the feed filter is now `author_id NOT IN (SELECT id COLLATE utf8mb4_unicode_ci FROM users WHERE status IS NOT NULL AND status <> 'active')` (no cap) |
+| SEC-68 (F10) | Low | Reserved handles matched exactly only | Keyword substring match (admin, protocall, official, support, sebi, moderator, staff) on the skeleton form with a small allowlist (`badminton`, `administration`) |
+| SEC-69 (F12) | Low | Upload limit counted requests | Budgets counted in files: forum folder 30 an hour, everything 200 an hour; over-budget files are discarded |
+
 ## Route authorization table (non-compliant routes at audit time)
 
 | File | Method + path | Auth? | Role? | Concern | Status |

@@ -45,6 +45,8 @@ db.ModerationAction = require("./ModerationAction")(sequelize); // migration 019
 db.PaymentAttempt = require("./PaymentAttempt")(sequelize); // migration 021
 db.AdvisorPlanLimit = require("./AdvisorPlanLimit")(sequelize); // migration 025
 db.AdvisorPostUsage = require("./AdvisorPostUsage")(sequelize); // migration 025
+const ForumModels = require("./ForumModels"); // migration 026
+Object.keys(ForumModels).forEach((name) => { db[name] = ForumModels[name](sequelize); });
 
 // ============ ASSOCIATIONS ============
 

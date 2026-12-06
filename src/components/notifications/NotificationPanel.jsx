@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { safeNext } from '@/lib/safeNext';
 import { User, Notification as NotificationEntity } from '@/lib/apiClient'; // FIXED: Renamed to avoid conflict
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,6 +21,7 @@ import {
 const NOTIFICATIONS_ENABLED = true;
 
 export default function NotificationPanel() {
+  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -112,6 +115,17 @@ export default function NotificationPanel() {
     if (!NOTIFICATIONS_ENABLED || error) return 0;
     return notifications.filter((n) => !n.is_read).length;
   }, [notifications, error]);
+
+  // Marks the item read, then follows its action_url when it is a safe
+  // same-origin path (anything else, e.g. https://… or //host, is ignored).
+  const openNotification = (notification) => {
+    if (!notification.is_read) handleMarkAsRead(notification.id);
+    const target = safeNext(notification.action_url);
+    if (target) {
+      setIsOpen(false);
+      navigate(target);
+    }
+  };
 
   const handleMarkAsRead = async (id) => {
     if (!user || error) return;
@@ -226,6 +240,7 @@ export default function NotificationPanel() {
           <Button 
             variant="ghost" 
             size="icon" 
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
             className="relative hover:bg-gradient-to-r hover:from-surface-2 hover:to-surface-2 transition-all duration-300"
           >
             <Bell className="w-5 h-5" />
@@ -280,7 +295,15 @@ export default function NotificationPanel() {
                 {notifications.map(notification => (
                   <div 
                     key={notification.id}
-                    onClick={() => handleMarkAsRead(notification.id)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openNotification(notification)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openNotification(notification);
+                      }
+                    }}
                     className={`p-3 rounded-lg border cursor-pointer transition-all hover:shadow-sm ${
                       notification.is_read 
                         ? 'bg-white border-border' 

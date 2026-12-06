@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from 'lucide-react';
 import { toast } from 'sonner';
 import AuthShell from '@/components/auth/AuthShell';
+import { authUrl, nextFromSearch } from '@/lib/safeNext';
 
 // GIS calls back without a credential when Google could not complete the
 // sign-in (closing the popup usually calls nothing at all).
@@ -99,6 +100,12 @@ export default function Login() {
    * to a dashboard the person could not open, which read as a broken login.
    */
   const goHome = (user) => {
+    // ?next= (validated same-origin path) wins, e.g. back to the forum post being read.
+    const next = nextFromSearch(location.search);
+    if (next) {
+      navigate(next, { replace: true });
+      return;
+    }
     const from = location.state?.from?.pathname;
     if (from && !/^\/(login|register|forgot-password|reset-password)/i.test(from)) {
       navigate(from, { replace: true });
@@ -191,7 +198,7 @@ export default function Login() {
         <span className="text-muted-foreground">
           Don&rsquo;t have an account?{' '}
           <Link
-            to="/register"
+            to={authUrl('/register', nextFromSearch(location.search))}
             className="font-semibold text-primary underline-offset-4 hover:underline"
           >
             Create one

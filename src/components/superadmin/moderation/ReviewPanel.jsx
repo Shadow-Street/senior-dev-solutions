@@ -46,6 +46,13 @@ function contextLink(report) {
   if (report.target_type === 'advisor_post' && ctx.advisor_id) {
     return { to: createPageUrl(`AdvisorProfile?id=${encodeURIComponent(ctx.advisor_id)}`), label: 'Open advisor profile' };
   }
+  if (report.target_type === 'forum_post' || report.target_type === 'forum_comment') {
+    // Prefer the stored same-origin path (it can carry the comment anchor); the slug is the fallback.
+    const stored = typeof ctx.url === 'string' && /^\/forum\/post\/[A-Za-z0-9._~%-]+(#[\w-]*)?$/.test(ctx.url) ? ctx.url : null;
+    const slug = typeof ctx.slug === 'string' && /^[A-Za-z0-9._~%-]+$/.test(ctx.slug) ? ctx.slug : null;
+    const to = stored || (slug ? `/forum/post/${slug}` : null);
+    if (to) return { to, label: report.target_type === 'forum_comment' ? 'Open the comment in the forum' : 'Open the post in the forum' };
+  }
   return null;
 }
 
@@ -98,7 +105,7 @@ function ReviewPanel() {
 
   const report = detail?.report;
   const isOpen = report && ['pending', 'escalated'].includes(report.status);
-  const removable = report && ['message', 'advisor_post'].includes(report.target_type) && !detail?.target?.removed;
+  const removable = report && ['message', 'advisor_post', 'forum_post', 'forum_comment'].includes(report.target_type) && !detail?.target?.removed;
   const hasAuthor = Boolean(report?.target_user_id);
 
   const submit = async (values) => {
@@ -177,6 +184,7 @@ function ReviewPanel() {
                 <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                   <span>Reported {formatDateTime(report.created_at)}</span>
                   {detail.target?.removed && <span className="text-sell-muted-foreground font-medium">Already removed</span>}
+                  {report.context?.community?.name && <span>Community: {report.context.community.name}</span>}
                   {link && (
                     <Link to={link.to} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                       {link.label} <ExternalLink className="w-3 h-3" aria-hidden="true" />

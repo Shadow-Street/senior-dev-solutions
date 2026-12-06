@@ -191,6 +191,8 @@ static async me(req, res) {
     try {
       const rawToken = req.cookies?.refreshToken || req.body?.refreshToken;
       if (!rawToken) {
+        // Nothing to refresh with: drop a stale access cookie so it stops being sent.
+        res.clearCookie("accessToken");
         return res.status(401).json({ error: "Refresh token required" });
       }
 

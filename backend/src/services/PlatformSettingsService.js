@@ -89,6 +89,57 @@ function validateNavConfig(value, { locked = new Set() } = {}) {
   return { value: { items: out } };
 }
 
+
+/** Accepts a JSON string or the parsed value; returns { value } | { error }. */
+function parseJsonInput(value) {
+  if (typeof value !== 'string') return { value };
+  if (value.trim() === '') return { value: undefined };
+  try { return { value: JSON.parse(value) }; } catch { return { error: 'must be valid JSON' }; }
+}
+
+const HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]{0,98}[a-z0-9])?$/;
+
+/** Forum link filter: { enabled, max_links, blocked_hosts[] }. */
+function validateForumLinkFilter(value) {
+  const parsed = parseJsonInput(value);
+  if (parsed.error) return parsed;
+  const v = parsed.value === undefined ? {} : parsed.value;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'must be an object' };
+  const out = { enabled: true, max_links: 2, blocked_hosts: [] };
+  if (v.enabled !== undefined) {
+    if (typeof v.enabled !== 'boolean') return { error: 'enabled must be true or false' };
+    out.enabled = v.enabled;
+  }
+  if (v.max_links !== undefined) {
+    if (!Number.isInteger(v.max_links) || v.max_links < 0 || v.max_links > 20) return { error: 'max_links must be a whole number from 0 to 20' };
+    out.max_links = v.max_links;
+  }
+  if (v.blocked_hosts !== undefined) {
+    if (!Array.isArray(v.blocked_hosts) || v.blocked_hosts.length > 200) return { error: 'blocked_hosts must be a list of up to 200 domains' };
+    for (const h of v.blocked_hosts) {
+      const host = typeof h === 'string' ? h.trim().toLowerCase() : '';
+      if (!HOST_PATTERN.test(host)) return { error: 'blocked_hosts must be plain domain names such as example.com' };
+      if (!out.blocked_hosts.includes(host)) out.blocked_hosts.push(host);
+    }
+  }
+  return { value: out };
+}
+
+/** A list of up to 200 words / phrases, each 2-50 characters, no angle brackets. */
+function validateForumWordList(value) {
+  const parsed = parseJsonInput(value);
+  if (parsed.error) return parsed;
+  const v = parsed.value === undefined ? [] : parsed.value;
+  if (!Array.isArray(v) || v.length > 200) return { error: 'must be a list of up to 200 words or phrases' };
+  const out = [];
+  for (const w of v) {
+    const word = typeof w === 'string' ? w.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+    if (word.length < 2 || word.length > 50 || /[<>]/.test(word)) return { error: 'each word or phrase must be 2-50 characters' };
+    if (!out.includes(word)) out.push(word);
+  }
+  return { value: out };
+}
+
 /**
  * The registry. `public: true` values are served to anyone by
  * GET /platform/settings/public-config (the footer, document head, sign-up
@@ -148,6 +199,18 @@ const DEFINITIONS = [
   // super_admin: a low value is a way to erase resolved alert history.
   { key: 'alert_retention_days', section: 'alerts', type: 'integer', label: 'Delete resolved alerts after (days, 0 = keep)', min: 0, max: 3650, default: 0, public: false, role: SUPER_ADMIN,
     check: (n) => (n !== 0 && n < 30 ? 'must be 0 (keep everything) or at least 30 days' : null) },
+
+  // Social Forum (read by services/ForumCommon.getSettings; edited from Admin > Social Forum)
+  { key: 'forum_require_approval_all', section: 'forum', type: 'boolean', label: 'Forum: hold every new post for approval', default: false, public: false },
+  { key: 'forum_new_account_review_days', section: 'forum', type: 'integer', label: 'Forum: review posts from accounts younger than (days, 0 = off)', min: 0, max: 90, default: 3, public: false },
+  { key: 'forum_link_filter', section: 'forum', type: 'json', label: 'Forum: link filter', default: { enabled: true, max_links: 2, blocked_hosts: [] }, public: false,
+    validateJson: validateForumLinkFilter },
+  { key: 'forum_blocked_words', section: 'forum', type: 'json', label: 'Forum: blocked words and phrases', default: [], public: false,
+    validateJson: validateForumWordList },
+  { key: 'forum_max_posts_per_day', section: 'forum', type: 'integer', label: 'Forum: posts per member per day', min: 1, max: 500, default: 20, public: false },
+  { key: 'forum_max_comments_per_hour', section: 'forum', type: 'integer', label: 'Forum: comments per member per hour', min: 1, max: 1000, default: 60, public: false },
+  { key: 'forum_allow_community_creation', section: 'forum', type: 'boolean', label: 'Forum: members can create communities', default: true, public: false },
+  { key: 'forum_min_account_age_days_to_create_community', section: 'forum', type: 'integer', label: 'Forum: account age needed to create a community (days)', min: 0, max: 365, default: 3, public: false },
 
   // Navigation (replaces the unused Entity Configuration)
   { key: 'nav_config_user', section: 'navigation', type: 'json', label: 'Member sidebar', default: { items: [] }, public: true,

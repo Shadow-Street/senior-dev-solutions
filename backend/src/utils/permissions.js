@@ -48,6 +48,7 @@ const ADMIN_ONLY_SECTIONS = [
   { section: 'chatrooms', label: 'Chat rooms' },
   { section: 'content', label: 'Content moderation' },
   { section: 'polls', label: 'Polls' },
+  { section: 'social_forum', label: 'Social Forum' },
   { section: 'pledge-management', label: 'Pledges' },
   { section: 'ad-management', label: 'Ad campaigns' },
   { section: 'events', label: 'Events' },

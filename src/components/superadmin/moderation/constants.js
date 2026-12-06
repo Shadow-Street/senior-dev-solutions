@@ -16,6 +16,8 @@ export const TARGET_LABELS = {
   advisor_post: 'Advisor post',
   user: 'User profile',
   blocked_message: 'Blocked chat message',
+  forum_post: 'Forum post',
+  forum_comment: 'Forum comment',
 };
 
 export const SEVERITY_STYLES = {

@@ -25,6 +25,7 @@ import {
   CreditCard,
   Package,
   BarChart3,
+  MessagesSquare,
   Megaphone,
   Briefcase
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import Financials from '../components/superadmin/Financials';
 import PlatformSettings from '../components/superadmin/PlatformSettings';
 import FeedbackAndSupport from '../components/superadmin/FeedbackAndSupport';
 import PollManagement from '../components/superadmin/PollManagement';
+import ForumManagement from '../components/superadmin/forum/ForumManagement';
 import AlertsManagement from '../components/superadmin/alerts/AlertsManagement';
 import SubscriptionManagement from '../components/superadmin/SubscriptionManagement';
 import EventsManagement from '../components/superadmin/EventsManagement';
@@ -95,6 +97,7 @@ export default function SuperAdmin() {
     { value: 'chatrooms', label: 'Chat Room Management', icon: MessageSquare, description: 'Manage Chat Rooms & Messages', component: ChatRoomManagement, color: 'text-primary' },
     { value: 'content', label: 'Content Moderation', icon: MessageSquare, description: 'Review Flagged Content', component: ContentModeration, color: 'text-sell-muted-foreground' },
     { value: 'polls', label: 'Poll Management', icon: BarChart3, description: 'Manage, monitor and moderate community polls', component: PollManagement, color: 'text-primary' },
+    { value: 'social_forum', label: 'Social Forum', icon: MessagesSquare, description: 'Posts, communities, approvals & forum settings', component: ForumManagement, color: 'text-primary' },
     { value: 'pledge-management', label: 'Pledge Management', icon: Target, description: 'Manage Pledge Sessions & Executions', component: PledgeManagement, color: 'text-protocall-premium-text' },
     { value: 'ad-management', label: 'Ad Management', icon: Megaphone, description: 'Manage Vendor Ad Campaigns', component: AdManagement, color: 'text-positive' },
     { value: 'events', label: 'Events Management', icon: CalendarDays, description: 'Organize and manage community events', component: EventsManagement, color: 'text-protocall-premium-light' },

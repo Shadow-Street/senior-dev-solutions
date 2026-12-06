@@ -6,6 +6,7 @@ const router = express.Router();
 
 const { authMiddleware, optionalAuthenticate } = require("../middleware/auth");
 const storage = require("../services/StorageService");
+const budget = require("../utils/uploadBudget");
 
 /**
  * Document upload and retrieval.
@@ -36,7 +37,19 @@ const ALLOWED_MIME = new Map([
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", [".docx"]],
 ]);
 
+/** Forum uploads: public = images only, private = PDF only. Other folders are unchanged. */
+const FORUM_PUBLIC_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const forumFolderRejects = (req, file) => {
+  if (storage.folderFor(req) !== "forum") return null;
+  if (storage.wantsPrivate(req)) {
+    return file.mimetype === "application/pdf" ? null : "Private forum attachments must be PDF files";
+  }
+  return FORUM_PUBLIC_MIME.has(file.mimetype) ? null : "Public forum uploads must be JPG, PNG, WEBP or GIF images";
+};
+
 const fileFilter = (req, file, cb) => {
+  const forumProblem = forumFolderRejects(req, file);
+  if (forumProblem) return cb(new Error(forumProblem), false);
   const allowedExts = ALLOWED_MIME.get(file.mimetype);
   if (!allowedExts) {
     return cb(new Error(`Unsupported file type: ${file.mimetype}`), false);
@@ -86,25 +99,34 @@ const handleUpload = (handler) => (req, res) =>
 // ---------------------------------------------------------------------------
 // Upload
 // ---------------------------------------------------------------------------
-router.post("/upload", authMiddleware, (req, res) => {
-  upload.single("file")(req, res, (err) => {
-    if (err) return res.status(400).json({ error: err.message });
-    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
-    res.json(describe(req.file, req));
-  });
-});
+// Uploads cost storage even when they succeed: per-account budgets counted in FILES
+// (forum folder 30 an hour, everything 200 an hour; see utils/uploadBudget.js).
+const TOO_MANY = { error: "Upload limit reached. Please try again later." };
+const isForumUpload = (req) => storage.folderFor(req) === "forum";
 
-router.post("/upload-multiple", authMiddleware, (req, res) => {
-  upload.array("files", 10)(req, res, (err) => {
+/** Rejects early when the budget is already used up; otherwise parses, then charges the files. */
+const budgeted = (parse, field) => (req, res) => {
+  const forum = isForumUpload(req);
+  if (budget.exhausted(req.user.id, forum)) return res.status(429).json(TOO_MANY);
+  return parse(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
-    if (!req.files?.length) {
-      return res.status(400).json({ error: "No files uploaded" });
+    const files = req.files || (req.file ? [req.file] : []);
+    if (!files.length) return res.status(400).json({ error: field === "file" ? "No file uploaded" : "No files uploaded" });
+    // the folder may only be known now (multipart body fields): the forum budget applies then too
+    if (!budget.spend(req.user.id, forum || isForumUpload(req), files.length)) {
+      for (const f of files) {
+        try { await storage.deleteObject(storage.keyOf(f)); } catch (e) { console.error("[files] could not discard over-budget upload:", e.message); }
+      }
+      return res.status(429).json(TOO_MANY);
     }
-    // Previously this hardcoded `/uploads/<filename>`, so with S3 enabled every
-    // multi-upload returned a URL that pointed at nothing.
-    res.json({ files: req.files.map((f) => describe(f, req)) });
+    return res.json(field === "file" ? describe(req.file, req) : { files: req.files.map((f) => describe(f, req)) });
   });
-});
+};
+
+router.post("/upload", authMiddleware, (req, res) => budgeted(upload.single("file"), "file")(req, res));
+// Previously this hardcoded `/uploads/<filename>`, so with S3 enabled every
+// multi-upload returned a URL that pointed at nothing.
+router.post("/upload-multiple", authMiddleware, (req, res) => budgeted(upload.array("files", 10), "files")(req, res));
 
 // ---------------------------------------------------------------------------
 // Read
@@ -120,10 +142,14 @@ router.post("/upload-multiple", authMiddleware, (req, res) => {
  * A miss returns 404 whether the object is absent or merely not ours, so keys
  * cannot be probed for existence.
  */
+/** Owner / staff / public rule, then the narrow forum-attachment rule (signed-in readers of the post). */
+const mayRead = async (key, user) =>
+  storage.canReadKey(key, user) || (await require("../services/ForumCommon").canReadForumAttachment(key, user));
+
 router.get("/view/*", optionalAuthenticate, async (req, res) => {
   const key = req.params[0];
 
-  if (!storage.canReadKey(key, req.user)) {
+  if (!(await mayRead(key, req.user))) {
     return res.status(404).json({ error: "File not found" });
   }
 
@@ -159,7 +185,7 @@ router.get("/view/*", optionalAuthenticate, async (req, res) => {
 router.post("/signed-url", authMiddleware, async (req, res) => {
   const { key } = req.body || {};
 
-  if (!storage.canReadKey(key, req.user)) {
+  if (!(await mayRead(key, req.user))) {
     return res.status(404).json({ error: "File not found" });
   }
   if (!(await storage.objectExists(key))) {

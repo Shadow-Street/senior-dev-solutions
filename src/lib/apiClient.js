@@ -43,11 +43,21 @@ const REUSE_DETECTED = /reuse detected/i;
 
 let refreshPromise = null;
 
+const isPublicForumPath = (path) => /^\/forum(\/|$)/i.test(String(path || ''));
+
 const endSession = () => {
   localStorage.removeItem('accessToken');
   localStorage.removeItem('refreshToken');
   localStorage.removeItem('user');
   const path = window.location.pathname;
+  // The Social Forum is public: a reader whose stale token cannot be
+  // refreshed keeps the page (as a guest) instead of being thrown to /login.
+  if (isPublicForumPath(path)) {
+    // Let the auth context drop its in-memory user so the forum switches to
+    // the public shell instead of looking signed in while every call 401s.
+    try { window.dispatchEvent(new window.CustomEvent('protocall:session-ended')); } catch { /* old browsers */ }
+    return;
+  }
   if (path !== '/login' && path !== '/register') {
     window.location.href = '/login';
   }
@@ -159,6 +169,14 @@ apiClient.interceptors.response.use(
         endRestrictedSession(refreshBody);
       } else {
         endSession();
+        // Public forum reads: the session is gone but the page is public, so
+        // replay a GET once as a guest instead of surfacing the 401.
+        if (isPublicForumPath(window.location.pathname) && String(original.method || 'get').toLowerCase() === 'get' && !original.__guest) {
+          original.__guest = true;
+          original.headers = { ...(original.headers || {}) };
+          delete original.headers.Authorization;
+          return apiClient(original);
+        }
       }
       return Promise.reject(error);
     }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import apiClient from '@/lib/apiClient';
 import { useAuth } from '@/components/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { AlertCircle, ArrowLeft, Check, Eye, EyeOff, Loader2, MailCheck, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import AuthShell from '@/components/auth/AuthShell';
+import { authUrl, nextFromSearch } from '@/lib/safeNext';
 import { usePublicConfig } from '@/lib/platformSettingsApi';
 
 /** Rules shown live, so nothing is rejected only after pressing the button. */
@@ -21,6 +22,11 @@ const OTP_LENGTH = 6;
 
 export default function Register() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Validated same-origin return path (e.g. a forum post), else the dashboard.
+  const next = nextFromSearch(location.search);
+  const landing = next || '/Dashboard';
+  const loginHref = authUrl('/login', next);
   const { user, loading: authLoading, refreshUser } = useAuth();
 
   // 'details' collects the account; 'verify' confirms the emailed code.
@@ -36,8 +42,8 @@ export default function Register() {
   const codeInputRef = useRef(null);
 
   useEffect(() => {
-    if (!authLoading && user) navigate('/Dashboard', { replace: true });
-  }, [authLoading, user, navigate]);
+    if (!authLoading && user) navigate(landing, { replace: true });
+  }, [authLoading, user, navigate, landing]);
 
   // Countdown on the resend button, so the server is not hammered and the
   // person can see when another code is available.
@@ -131,7 +137,7 @@ export default function Register() {
       // Let the context adopt the new session before leaving the page.
       await refreshUser();
       toast.success('Your account is ready.');
-      navigate('/Dashboard', { replace: true });
+      navigate(landing, { replace: true });
     } catch (error) {
       const message = error?.response?.data?.error || 'That code is not correct.';
       setFormError(message);
@@ -168,7 +174,7 @@ export default function Register() {
           <p className="text-sm text-foreground">Registration is temporarily closed. Please check back later.</p>
         </div>
         <Button asChild className="w-full">
-          <Link to="/login">Already have an account? Sign in</Link>
+          <Link to={loginHref}>Already have an account? Sign in</Link>
         </Button>
       </AuthShell>
     );
@@ -269,7 +275,7 @@ export default function Register() {
       footer={
         <span className="text-muted-foreground">
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-primary underline-offset-4 hover:underline">
+          <Link to={loginHref} className="font-semibold text-primary underline-offset-4 hover:underline">
             Sign in
           </Link>
         </span>

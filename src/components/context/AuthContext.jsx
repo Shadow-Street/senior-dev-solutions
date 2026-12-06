@@ -163,8 +163,20 @@ export function AuthProvider({ children }) {
       bootstrap();
     };
 
+    // apiClient clears the tokens when a refresh fails on a public page (the
+    // forum) and does not redirect; this is how the context finds out.
+    const onSessionEnded = () => {
+      sessionRef.current += 1;
+      setUser(null);
+      setLoading(false);
+    };
+
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('protocall:session-ended', onSessionEnded);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('protocall:session-ended', onSessionEnded);
+    };
   }, [bootstrap]);
 
   const login = useCallback(async (email, password) => {

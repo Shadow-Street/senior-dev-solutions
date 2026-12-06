@@ -70,6 +70,7 @@ const PMRegistration = lazy(() => import("./PMRegistration"));
 const PortfolioManagers = lazy(() => import("./PortfolioManagers"));
 const MyPMInvestments = lazy(() => import("./MyPMInvestments"));
 const MySubscriptions = lazy(() => import("./MySubscriptions"));
+const ForumApp = lazy(() => import("./forum/ForumApp"));
 
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
@@ -201,6 +202,12 @@ export default function Pages() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/unauthorized" element={<Unauthorized />} />
+
+            {/* Social Forum: public to read, so it sits outside the protected
+                branch. ForumApp picks the dashboard shell for signed-in members
+                and a public shell for visitors. */}
+            <Route path="/forum/*" element={<ForumApp />} />
+            <Route path="/SocialForum" element={<Navigate to="/forum" replace />} />
 
             {/* Protected Routes - Authentication Required */}
             <Route path="*" element={

@@ -12,6 +12,15 @@ require("dotenv").config();
 
 const app = express();
 
+// Canonical URLs, Open Graph tags and sitemaps need the public origin; guessing it from the Host header is unsafe.
+if (process.env.NODE_ENV === 'production' && !String(process.env.PUBLIC_APP_URL || '').trim()) {
+  console.error('FATAL: PUBLIC_APP_URL must be set in production (e.g. https://protocall.in).');
+  throw new Error('PUBLIC_APP_URL must be set in production');
+}
+
+// Behind nginx set TRUST_PROXY=1 so req.ip (rate limits, logs) is the visitor, not the proxy.
+app.set("trust proxy", require("./utils/trustProxy").parseTrustProxy(process.env.TRUST_PROXY));
+
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
   next();
@@ -121,6 +130,9 @@ app.use("/api/auth/forgot-password", authLimiter);
 app.use("/api/auth/reset-password", authLimiter);
 
 app.use("/api", routes);
+
+// Crawler-facing pages (outside /api): server-rendered /forum, sitemaps, robots.txt.
+app.use(require("./routes/seo.routes"));
 
 app.get("/", (req, res) => {
   res.json({ message: "API is running" });

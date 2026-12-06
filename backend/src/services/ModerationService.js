@@ -33,13 +33,14 @@ const REASONS = {
   personal_info: 'high',
   inappropriate: 'medium',
   misinformation: 'medium',
+  manipulation: 'high', // forum: pump-and-dump / market manipulation
   spam: 'low',
   other: 'low',
 };
 const SEVERITIES = ['low', 'medium', 'high', 'critical'];
 const STATUSES = ['pending', 'escalated', 'resolved', 'dismissed'];
 const OPEN = ['pending', 'escalated'];
-const REPORTABLE = ['message', 'advisor_post', 'user'];
+const REPORTABLE = ['message', 'advisor_post', 'user', 'forum_post', 'forum_comment'];
 const TARGET_TYPES = [...REPORTABLE, 'blocked_message'];
 const SOURCES = ['user', 'auto'];
 
@@ -155,10 +156,45 @@ async function resolveTarget(reporter, targetType, targetId) {
       context: { advisor_id: post.advisor_id || null, title: truncate(post.title, 200) },
     };
   }
+  if (targetType === 'forum_post' || targetType === 'forum_comment') return resolveForumTarget(reporter, targetType, targetId);
   // user. An unknown id is not an error the caller can see (see createReport).
   const user = await db.User.findByPk(targetId, { attributes: { exclude: ['password'] } });
   if (!user) return { unknownUser: true };
   return { targetUserId: user.id, snapshot: null, context: { display_name: truncate(userName(user), 150) } };
+}
+
+/**
+ * Forum posts and comments: only published content the reporter can read in
+ * the forum (visibility, community status) may be reported, so the snapshot
+ * never holds text the reporter was not shown. The context carries the forum
+ * URL and community so the review panel and the community moderators' queue
+ * can link back.
+ */
+async function resolveForumTarget(reporter, targetType, targetId) {
+  const Forum = require('./ForumCommon'); // lazy: the forum is optional for moderation tests and boot order
+  const notFound = () => new ModerationError(404, targetType === 'forum_post' ? 'Post not found' : 'Comment not found');
+  let comment = null;
+  let post;
+  if (targetType === 'forum_comment') {
+    comment = await db.ForumComment.findByPk(targetId);
+    if (!comment || comment.status !== 'published') throw notFound();
+    post = await db.ForumPost.findByPk(comment.post_id);
+  } else {
+    post = await db.ForumPost.findByPk(targetId);
+  }
+  if (!post || post.status !== 'published') throw notFound();
+  const community = await db.ForumCommunity.findByPk(post.community_id);
+  if (!community || !(await Forum.canReadPost(reporter, post, community))) throw notFound();
+  const where = { slug: post.slug, url: Forum.postUrl(post.slug, comment && comment.id), post_id: post.id };
+  const ctx = {
+    ...where,
+    community: { id: community.id, slug: community.slug, name: community.name },
+    title: truncate(post.title, 200),
+  };
+  if (comment) {
+    return { targetUserId: comment.author_id, snapshot: comment.body || '', context: { ...ctx, comment_id: comment.id } };
+  }
+  return { targetUserId: post.author_id, snapshot: `${post.title}\n\n${post.body || ''}`, context: ctx };
 }
 
 /**
@@ -410,6 +446,14 @@ async function liveTarget(report) {
       const post = await db.AdvisorPost.findByPk(report.target_id, { attributes: ['id', 'status', 'advisor_id'] });
       return { exists: Boolean(post), removed: !post || post.status !== 'published' };
     }
+    if (report.target_type === 'forum_post' && report.target_id) {
+      const post = await db.ForumPost.findByPk(report.target_id, { attributes: ['id', 'status'] });
+      return { exists: Boolean(post), removed: !post || post.status !== 'published' };
+    }
+    if (report.target_type === 'forum_comment' && report.target_id) {
+      const c = await db.ForumComment.findByPk(report.target_id, { attributes: ['id', 'status'] });
+      return { exists: Boolean(c), removed: !c || c.status !== 'published' };
+    }
   } catch (e) {
     console.error('[ModerationService] target lookup failed:', e.message);
   }
@@ -489,7 +533,7 @@ function assertMayDecide(actor, report, author, affectsAuthor) {
 }
 
 /** Hides the reported content. Returns a short description of what was done. */
-async function removeContent(report, { wsService } = {}) {
+async function removeContent(report, { wsService, actor } = {}) {
   if (report.target_type === 'message') {
     const msg = await db.Message.findByPk(report.target_id);
     if (!msg) return { removed: false, changed: false, reason: 'already_gone' };
@@ -515,6 +559,30 @@ async function removeContent(report, { wsService } = {}) {
     await db.AdvisorPost.update({ status: MODERATION_REMOVED_STATUS }, { where: { id: post.id } });
     return { removed: true, changed: true, kind: 'advisor_post' };
   }
+  if (report.target_type === 'forum_post') {
+    const Forum = require('./ForumCommon');
+    const post = await db.ForumPost.findByPk(report.target_id);
+    if (!post) return { removed: false, changed: false, reason: 'already_gone' };
+    if (post.status === 'removed' || post.status === 'deleted') return { removed: true, changed: false, kind: 'forum_post' };
+    await db.sequelize.transaction(async (t) => {
+      await Forum.lockCommunity(post.community_id, t);
+      await db.ForumPost.update({ status: 'removed', is_pinned: false, moderation_note: 'Removed by the moderation team', moderated_by: actor ? actor.id : null, updated_at: new Date() }, { where: { id: post.id }, transaction: t });
+      if (post.status === 'published') await Forum.recountCommunityPosts(post.community_id, t);
+    });
+    return { removed: true, changed: true, kind: 'forum_post' };
+  }
+  if (report.target_type === 'forum_comment') {
+    const Forum = require('./ForumCommon');
+    const comment = await db.ForumComment.findByPk(report.target_id);
+    if (!comment) return { removed: false, changed: false, reason: 'already_gone' };
+    if (comment.status !== 'published') return { removed: true, changed: false, kind: 'forum_comment' };
+    await db.sequelize.transaction(async (t) => {
+      await Forum.lockPost(comment.post_id, t);
+      await db.ForumComment.update({ status: 'removed', is_pinned: false, moderated_by: actor ? actor.id : null, updated_at: new Date() }, { where: { id: comment.id }, transaction: t });
+      await Forum.recountPostComments(comment.post_id, t);
+    });
+    return { removed: true, changed: true, kind: 'forum_comment' };
+  }
   if (report.target_type === 'blocked_message') {
     // The filter never let it through; nothing is stored to remove.
     return { removed: true, changed: false, kind: 'blocked_message' };
@@ -528,7 +596,7 @@ const esc = (value) => String(value == null ? '' : value)
 /** In-app notice (and best-effort email) to the author that their content was removed. */
 async function notifyRemoval(author, report, reason) {
   if (!author) return;
-  const what = report.target_type === 'advisor_post' ? 'post' : 'message';
+  const what = { advisor_post: 'post', forum_post: 'post', forum_comment: 'comment' }[report.target_type] || 'message';
   try {
     await db.Notification.create({
       user_id: author.id,
@@ -652,7 +720,7 @@ async function decide(reportId, action, actor, opts = {}) {
     //    nothing happens twice.
     if (action === 'remove_content' || alsoRemove) {
       try {
-        const removal = await removeContent(report, { wsService: opts.wsService });
+        const removal = await removeContent(report, { wsService: opts.wsService, actor });
         details.removed = removal.removed;
         if (removal.changed && report.target_type !== 'blocked_message') await notifyRemoval(author, report, reason);
       } catch (e) {

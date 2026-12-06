@@ -97,6 +97,7 @@ router.use("/reviews", reviewRoutes);
 
 // Moderation & Compliance
 router.use("/moderation", moderationRoutes);
+router.use("/forum", require("./forum.routes"));
 router.use("/modules", require("./module.routes"));
 router.use("/audit", require("./audit.routes"));
 

@@ -15,7 +15,7 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { Badge } from "@/components/ui/badge";
-import { LayoutDashboard, BarChart3, Briefcase, MessageSquare, Shield, Star, Sparkles, ChevronDown, LogOut, UserRound } from "lucide-react";
+import { LayoutDashboard, BarChart3, Briefcase, MessageSquare, MessagesSquare, Shield, Star, Sparkles, ChevronDown, LogOut, UserRound } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ const NAV_ITEMS = [
   { key: "my_portfolio", title: "My Portfolio", url: createPageUrl("MyPortfolio"), icon: Briefcase },
   { key: "chat_rooms", title: "Stock Chat Rooms", url: createPageUrl("ChatRooms"), icon: MessageSquare },
   { key: "community_poll", title: "Community Poll", url: createPageUrl("Polls"), icon: BarChart3 },
+  { key: "social_forum", title: "Social Forum", url: "/forum", icon: MessagesSquare },
   { key: "advisors", title: "Advisors", url: createPageUrl("Advisors"), icon: Shield },
   { key: "influencers", title: "Influencers", url: createPageUrl("Finfluencers"), icon: Star, comingSoon: true },
   { key: "subscription", title: "Subscription Plans", url: createPageUrl("Subscription"), icon: Sparkles },
@@ -173,7 +174,10 @@ function InnerLayout({ children, currentPageName }) {
                       navItem.key === "advisors" && isAdvisor
                         ? { ...navItem, url: createPageUrl("AdvisorDashboard") }
                         : navItem;
-                    const isActive = location.pathname === item.url;
+                    // The forum has many pages under /forum; the item stays lit on all of them.
+                    const isActive = item.key === "social_forum"
+                      ? /^\/forum(\/|$)/.test(location.pathname)
+                      : location.pathname === item.url;
                     return (
                       <SidebarMenuItem key={item.key}>
                         <SidebarMenuButton
