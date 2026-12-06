@@ -51,7 +51,7 @@ const authLimiter = rateLimit({
 });
 
 app.use(cors({
-  origin: ["http://localhost:8080", "http://localhost:5173", "http://localhost:8081","http://192.168.31.128:5173", "http://98.87.150.151"],
+  origin: ["http://localhost:8080", "http://localhost:5173", "http://localhost:8081","http://192.168.31.128:5173", "http://98.87.150.151","https://web.protocall.in"],
   credentials: true,
 }));
 
