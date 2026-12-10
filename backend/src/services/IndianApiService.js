@@ -31,6 +31,8 @@
  * Tickers from IndianAPI are Reuters RICs (VODA.NS = Vodafone Idea), not NSE
  * symbols. Rows are linked to the stock master by ISIN, then NSE code, then
  * company name; rows that cannot be linked keep symbol: null and their RIC.
+ * Rows stored unlinked (e.g. fetched before the master's first sync) are linked
+ * again at read time, so linking never depends on fetch timing.
  */
 const cron = require('node-cron');
 const { QueryTypes } = require('sequelize');
@@ -121,6 +123,8 @@ function toQuote(exchange, x, resolve) {
   return {
     symbol: resolve(exchange, { isin: str(x.isInId, 12), nseCode: str(x.nseCode, 40), name }),
     ric: str(x.ric, 30) || str(x.ticker, 30),
+    isin: str(x.isInId, 12), // kept so read-time linking works; stripped before serving
+    nse_code: str(x.nseCode, 40),
     name,
     exchange,
     current_price: price,
@@ -210,6 +214,7 @@ class IndianApiService {
     this.now = now || (() => new Date());
     this.running = null;
     this.cache = null; // { at, rows: Map(feed -> row) }
+    this.resolverCache = null; // { at, promise }
   }
 
   get key() { return process.env.INDIANAPI_KEY || ''; }
@@ -381,12 +386,46 @@ class IndianApiService {
     return !fetchedAt || this.now() - new Date(fetchedAt) > STALE_MS;
   }
 
+  /**
+   * Stock-master resolver for read-time linking, shared by concurrent readers and
+   * rebuilt at most once per CACHE_MS. Null on failure: stored symbols are served.
+   */
+  async readResolver() {
+    let c = this.resolverCache;
+    if (!c || this.now() - c.at >= CACHE_MS) {
+      const entry = { at: this.now(), promise: buildResolver() };
+      entry.promise.catch(() => { if (this.resolverCache === entry) this.resolverCache = null; });
+      c = this.resolverCache = entry;
+    }
+    try { return await c.promise; } catch { return null; }
+  }
+
+  /** Quote feeds: fill symbol: null rows from the current stock master; drop isin/nse_code. */
+  async link(payload) {
+    if (!payload || typeof payload !== 'object') return payload;
+    const lists = Object.entries(payload).filter(([, l]) => Array.isArray(l));
+    const rows = lists.flatMap(([, l]) => l).filter((q) => q && typeof q === 'object');
+    const resolve = rows.some((q) => !q.symbol) ? await this.readResolver() : null;
+    const out = { ...payload };
+    for (const [k, l] of lists) {
+      out[k] = l.map((q) => {
+        if (!q || typeof q !== 'object') return q;
+        const { isin, nse_code: nseCode, ...rest } = q;
+        if (!rest.symbol && resolve) rest.symbol = resolve(rest.exchange, { isin, nseCode, name: rest.name });
+        return rest;
+      });
+    }
+    return out;
+  }
+
   /** Public read of one feed's last good snapshot, or null. */
   async getFeed(feed) {
     if (!Object.hasOwn(FEEDS, feed)) return null;
     const row = (await this.rows()).get(feed);
     if (!row || !row.fetched_at) return null;
-    return { feed, data: parsePayload(row.payload), fetched_at: row.fetched_at, stale: this.isStale(row.fetched_at), source: 'IndianAPI' };
+    let data = parsePayload(row.payload);
+    if (FEEDS[feed].group === 'close') data = await this.link(data);
+    return { feed, data, fetched_at: row.fetched_at, stale: this.isStale(row.fetched_at), source: 'IndianAPI' };
   }
 
   /**

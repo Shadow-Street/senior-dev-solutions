@@ -28,6 +28,7 @@ Existing variables (`DHAN_*`, `MARKET_DATA_KEY`, `FINNHUB_API_KEY`, ...) are unc
 - Redis server if `REDIS_URL` is set (`redis` npm package is already in `backend/package.json`).
 - Run `npm ci` in `backend/` and at the root (lockfiles changed).
 - Rebuild the frontend (`npm run build`); no new `VITE_*` variables.
+- **Live chat fix (found 2026-12-10 on web.protocall.in):** the frontend must be built with `VITE_WS_URL=wss://web.protocall.in/ws`. With `wss://web.protocall.in` the browser connects to `/`, which nginx serves as the SPA without an Upgrade, so chat rooms, live polls and notifications show "Offline" (close code 1006). `/ws` and `/ws/notifications` are already proxied with Upgrade (verified by connecting). The API accepts WebSockets on any path, so no backend change is needed.
 
 ## 4. After deploying, in this order
 

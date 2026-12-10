@@ -83,7 +83,7 @@ beforeEach(() => {
   mock.method(db.ApiRequestUsage, 'findOne', async ({ where }) => (usage.has(where.usage_key) ? { count: usage.get(where.usage_key) } : null));
   mock.method(db.AuditLog, 'create', async (row) => { audits.push(row); return row; });
   stubUserLookup();
-  Object.assign(IndianApi, { fetchImpl: fetchImpl(), sleep: async () => {}, now: () => NOW, cache: null, running: null });
+  Object.assign(IndianApi, { fetchImpl: fetchImpl(), sleep: async () => {}, now: () => NOW, cache: null, resolverCache: null, running: null });
 });
 
 afterEach(() => {
@@ -287,4 +287,47 @@ test('same-day retry picks only failed feeds of the group (not budget stops)', a
   snaps.add({ id: '4', feed: 'news', last_error: 'http_500' });
   assert.deepEqual(await service().failedFeeds('close'), ['trending']);
   assert.deepEqual(await service().failedFeeds('daily'), ['news']);
+});
+
+// ---- read-time linking ---------------------------------------------------------
+
+const unlinked = () => snaps.rows.find((r) => r.feed === 'nse_most_active');
+async function storeUnlinked() {
+  fakeTable([]).install(mock, db.Stock); // master still empty at fetch time
+  await service().refresh(['nse_most_active']);
+  assert.equal(unlinked().payload.items[0].symbol, null);
+  fakeTable(MASTER).install(mock, db.Stock); // master synced afterwards
+  IndianApi.cache = null;
+  IndianApi.resolverCache = null;
+}
+
+test('rows stored with symbol null are linked at read time once the master has the stock', async () => {
+  await storeUnlinked();
+  const res = await request(app).get('/api/stocks/market-data');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.meta.provider, 'IndianAPI');
+  assert.deepEqual(res.body.most_active.map((q) => q.symbol), ['IDEA.NS']);
+  assert.ok(!('isin' in res.body.most_active[0]) && !('nse_code' in res.body.most_active[0]));
+  const feed = await request(app).get('/api/stocks/feeds/nse_most_active');
+  assert.equal(feed.body.data.items[0].symbol, 'IDEA.NS');
+});
+
+test('a resolver failure still serves the stored data', async () => {
+  await storeUnlinked();
+  mock.method(db.Stock, 'findAll', async () => { throw new Error('db down'); });
+  const feed = await request(app).get('/api/stocks/feeds/nse_most_active');
+  assert.equal(feed.status, 200);
+  assert.equal(feed.body.data.items.length, 2);
+  assert.equal(feed.body.data.items[0].symbol, null);
+  assert.deepEqual((await IndianApi.marketView()).stocks, []); // nothing linked, but no throw
+});
+
+test('the resolver is built once for many concurrent reads', async () => {
+  await storeUnlinked();
+  let builds = 0;
+  mock.method(db.Stock, 'findAll', async () => { builds += 1; return MASTER; });
+  const reads = await Promise.all(Array.from({ length: 10 }, () => IndianApi.getFeed('nse_most_active')));
+  assert.ok(reads.every((r) => r.data.items[0].symbol === 'IDEA.NS'));
+  await IndianApi.getFeed('nse_most_active');
+  assert.equal(builds, 1);
 });

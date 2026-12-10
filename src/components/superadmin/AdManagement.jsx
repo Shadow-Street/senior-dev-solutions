@@ -41,6 +41,8 @@ import { format } from 'date-fns';
 import CreateCampaignForm from '../vendor/CreateCampaignForm';
 import AdsMasterSwitch from './AdsMasterSwitch';
 
+const PLATFORM_VENDOR_NAME = 'Platform Admin';
+
 const statusConfig = {
   pending: { label: 'Pending', icon: Clock, color: 'bg-hold-muted text-hold-muted-foreground border-hold/30' },
   active: { label: 'Active', icon: PlayCircle, color: 'bg-buy-muted text-buy-muted-foreground border-buy/30' },
@@ -260,7 +262,7 @@ function CampaignDetailsModal({ campaign, isOpen, onClose, onStatusUpdate, onEdi
                 <CardTitle className="text-base">Campaign Info</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
-                <p><strong>Vendor:</strong> {campaign.vendor?.company_name || 'Unknown'}</p>
+                <p><strong>Vendor:</strong> {campaign.vendor?.name || 'Unknown'}</p>
                 <p><strong>Description:</strong> {campaign.description || 'No description'}</p>
                 <p><strong>CTA Link:</strong> 
                   <a href={campaign.cta_link} target="_blank" rel="noopener noreferrer" className="text-protocall-premium-light hover:underline ml-1 break-all">
@@ -398,7 +400,7 @@ function CampaignDetailsModal({ campaign, isOpen, onClose, onStatusUpdate, onEdi
   );
 }
 
-export default function AdManagement({ user }) {
+export default function AdManagement() {
   const [campaigns, setCampaigns] = useState([]);
   const [filteredCampaigns, setFilteredCampaigns] = useState([]);
   const [vendors, setVendors] = useState([]);
@@ -413,6 +415,8 @@ export default function AdManagement({ user }) {
   const [isEditPeriodModalOpen, setIsEditPeriodModalOpen] = useState(false);
   const [isCreateCampaignModalOpen, setIsCreateCampaignModalOpen] = useState(false);
   const [adminVendor, setAdminVendor] = useState(null);
+  const [isPreparingVendor, setIsPreparingVendor] = useState(false);
+  const preparingVendorRef = useRef(false);
 
   const isMountedRef = useRef(true);
 
@@ -447,18 +451,8 @@ export default function AdManagement({ user }) {
       setVendors(vendorsData);
       setBillingRecords(enrichedBillingRecords);
 
-      // Create or find admin vendor for campaign creation
-      let adminVendorRecord = vendorsData.find(v => v.company_name === 'Platform Admin' && v.user_id === user.id);
-      if (!adminVendorRecord) {
-        adminVendorRecord = await Vendor.create({
-          user_id: user.id,
-          company_name: 'Platform Admin',
-          website: 'https://protocol.com',
-          status: 'approved',
-          wallet_balance: 999999
-        });
-      }
-      setAdminVendor(adminVendorRecord);
+      // The vendors table has `name` only (no company_name/user_id); created on first admin campaign.
+      setAdminVendor(vendorsData.find(v => v.name === PLATFORM_VENDOR_NAME) || null);
 
     } catch (error) {
       if (!isMountedRef.current || error.message?.includes('aborted')) return;
@@ -469,7 +463,7 @@ export default function AdManagement({ user }) {
         setIsLoading(false);
       }
     }
-  }, [user.id]);
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -507,10 +501,7 @@ export default function AdManagement({ user }) {
   }, [billingRecords, billingSearchTerm]);
 
   const stats = useMemo(() => {
-    const realVendors = vendors.filter(v => 
-      v.company_name !== 'Platform Admin' && 
-      v.user_id !== user?.id
-    );
+    const realVendors = vendors.filter(v => v.name !== PLATFORM_VENDOR_NAME);
     
     return {
       totalRevenue: billingRecords.reduce((sum, record) => sum + (record.amount || 0), 0),
@@ -522,7 +513,7 @@ export default function AdManagement({ user }) {
         (campaigns.reduce((sum, c) => sum + (c.clicks || 0), 0) / campaigns.reduce((sum, c) => sum + (c.impressions || 0), 1)) * 100 : 0,
       totalVendorBalance: realVendors.reduce((sum, vendor) => sum + (vendor.wallet_balance || 0), 0)
     };
-  }, [campaigns, billingRecords, vendors, user]);
+  }, [campaigns, billingRecords, vendors]);
 
   const analyticsData = useMemo(() => {
     const last30Days = [];
@@ -612,10 +603,23 @@ export default function AdManagement({ user }) {
     }
   };
 
-  const handleCreateCampaign = () => {
+  const handleCreateCampaign = async () => {
+    if (preparingVendorRef.current) return; // a second click while the vendor is being set up
     if (!adminVendor) {
-      toast.error("Admin vendor not ready. Please try again.");
-      return;
+      preparingVendorRef.current = true;
+      setIsPreparingVendor(true);
+      try {
+        // Exact lookup: the page's vendor list is one page and its load errors are swallowed.
+        const [existing] = await Vendor.filter({ name: PLATFORM_VENDOR_NAME }, 'name', 1);
+        setAdminVendor(existing || await Vendor.create({ name: PLATFORM_VENDOR_NAME, status: 'approved' }));
+      } catch (error) {
+        console.error('Error setting up platform vendor:', error);
+        toast.error("Could not set up the platform advertiser. Please try again.");
+        return;
+      } finally {
+        preparingVendorRef.current = false;
+        setIsPreparingVendor(false);
+      }
     }
     setIsCreateCampaignModalOpen(true);
   };
@@ -671,6 +675,7 @@ export default function AdManagement({ user }) {
             </div>
             <Button
               onClick={handleCreateCampaign}
+              disabled={isPreparingVendor}
               className="bg-gradient-to-r from-protocall-deep to-protocall-blue hover:from-protocall-deep hover:to-protocall-blue"
             >
               <PlusCircle className="w-4 h-4 mr-2" />

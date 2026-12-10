@@ -68,6 +68,7 @@ export default function Dashboard() {
     losers: [],
     indices: [],
     polls: [],
+    heatmapPolls: [],
     recommendations: [],
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -76,11 +77,13 @@ export default function Dashboard() {
 
   const loadDashboardData = useCallback(async () => {
     try {
-      const [community, rooms, polls, recommendations, marketRes] = await Promise.all([
+      const [community, rooms, polls, heatmapPolls, recommendations, marketRes] = await Promise.all([
         // Members may only list themselves, so counting /users always gave 1.
         apiClient.get('/platform/community-stats').then((r) => r.data).catch(() => null),
         ChatRoom.list(null, 10, 0).catch(() => []),
         Poll.list(null, 10, 0).catch(() => []),
+        // Heatmap: wider window so newer non-stock polls do not push stock polls out.
+        Poll.list(null, 100, 0).catch(() => []),
         // Active calls from approved advisors only (the generic list also
         // returned pending advisors' and closed calls).
         apiClient.get('/advisors/recommendations/latest', { params: { limit: 5 } }).then((r) => r.data).catch(() => []),
@@ -106,6 +109,7 @@ export default function Dashboard() {
         marketMeta: market.meta || null,
         mostActive: { NSE: market.most_active || [], BSE: market.most_active_bse || [] },
         polls: Array.isArray(polls) ? polls : [],
+        heatmapPolls: Array.isArray(heatmapPolls) ? heatmapPolls : [],
         recommendations: Array.isArray(recommendations) ? recommendations : [],
       });
     } catch (error) {
@@ -270,7 +274,7 @@ export default function Dashboard() {
               <TrendingStocks stocks={stats.stocks} />
             </section>
             <QuickActions user={user} />
-            <StockHeatmap polls={stats.polls} recommendations={stats.recommendations} />
+            <StockHeatmap polls={isLoading ? null : stats.heatmapPolls} />
           </div>
           <aside className="flex min-w-0 flex-col gap-4 sm:gap-5">
             <AdvisorRecommendations recommendations={stats.recommendations} />

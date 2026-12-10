@@ -237,11 +237,7 @@ export default function Polls() {
   // Calculate user stats from actual data
   const userStats = useMemo(() => {
     const pollsVoted = Object.keys(userVotes).length;
-    const totalParticipants = new Set(
-      polls.flatMap(poll =>
-        Object.keys(userVotes).filter(voteKey => voteKey === poll.id)
-      )
-    ).size;
+    const totalVotes = polls.reduce((sum, poll) => sum + (Number(poll.total_votes) || 0), 0);
 
     // Calculate won polls (where user voted for winning option)
     const wonPolls = polls.filter(poll => {
@@ -264,7 +260,7 @@ export default function Polls() {
 
     return {
       pollsVoted,
-      activeParticipants: totalParticipants || 15, // Fallback to estimated value
+      totalVotes,
       wonPolls,
       successRate
     };
@@ -320,8 +316,8 @@ export default function Polls() {
             tone="purple"
           />
           <StatTile
-            title="Active Participants"
-            value={userStats.activeParticipants}
+            title="Total Votes"
+            value={userStats.totalVotes}
             icon={Users}
             tone="green"
           />

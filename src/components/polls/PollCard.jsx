@@ -390,7 +390,7 @@ export default function PollCard({ poll, user, userVote, onVoteSubmit, onDelete,
               ) : isAdvisorPoll && (
                 <Badge className="border border-protocall-premium-light bg-premium-muted text-xs text-protocall-premium-text hover:bg-premium-muted">
                   <Shield className="mr-1 h-3 w-3" />
-                  Advisor
+                  {poll.created_by_role === 'advisor' ? 'Advisor' : 'Admin'}
                 </Badge>
               )}
               {isBoosted && (
