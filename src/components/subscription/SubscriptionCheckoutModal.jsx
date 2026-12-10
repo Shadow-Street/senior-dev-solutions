@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Loader2, CheckCircle, Tag, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSubscription } from '@/components/hooks/useSubscription';
-import { subscriptionApi, apiErrorMessage, listPrice, normaliseCycle, rupees, loadRazorpay } from '@/lib/subscriptionApi';
+import { subscriptionApi, apiErrorMessage, lifetimeErrorMessage, listPrice, normaliseCycle, rupees, loadRazorpay } from '@/lib/subscriptionApi';
 import { useAuth } from '@/components/context/AuthContext';
 import confetti from 'canvas-confetti';
 
@@ -54,7 +54,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
             toast.success(quote.message || `Promo ${trimmed} applied`);
         } catch (err) {
             console.error('Coupon error:', err);
-            setError(apiErrorMessage(err, 'Could not apply this promo code. Please try again.'));
+            setError(lifetimeErrorMessage(err, 'Could not apply this promo code. Please try again.'));
             setAppliedCoupon(null);
         } finally {
             setIsValidatingCoupon(false);
@@ -78,6 +78,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
     const finalPrice = appliedCoupon ? appliedCoupon.finalAmount : basePrice;
 
     const isFreeWithCode = Boolean(appliedCoupon) && Number(appliedCoupon.finalAmount) === 0;
+    const grantsLifetime = Boolean(appliedCoupon?.grants_lifetime);
 
     const handleApplyCoupon = () => applyCoupon(couponCode);
 
@@ -107,7 +108,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
             // A promo code that covers the whole price: the server has already activated the
             // plan. There is no order, no Razorpay script and no popup.
             if (orderData.free) {
-                toast.success(`${planName} is now active - it is free with your promo code.`);
+                toast.success(grantsLifetime ? `${planName} lifetime access is now active.` : `${planName} is now active - it is free with your promo code.`);
                 confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
                 if (refreshSubscription) refreshSubscription();
                 if (onSuccess) onSuccess();
@@ -191,7 +192,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
         } catch (err) {
             setGatewayOpen(false);
             console.error('Payment Error:', err);
-            const message = apiErrorMessage(err, err.message || 'Payment failed. Please try again.');
+            const message = lifetimeErrorMessage(err, err.message || 'Payment failed. Please try again.');
             setError(message);
             toast.error(message);
             setIsProcessing(false);
@@ -212,7 +213,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
                     <div className="bg-surface-2 p-4 rounded-lg space-y-2 border">
                         <div className="flex justify-between items-center">
                             <span className="font-semibold text-foreground">{planName} Plan</span>
-                            <span className="text-muted-foreground capitalize">{billingCycle}</span>
+                            <span className="text-muted-foreground capitalize">{grantsLifetime ? 'Lifetime' : billingCycle}</span>
                         </div>
                         <div className="flex justify-between items-center text-sm text-subtle">
                             <span>Price</span>
@@ -230,7 +231,7 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
 
                         <div className="border-t pt-2 flex justify-between items-center font-bold text-lg text-foreground">
                             <span>Total</span>
-                            <span>{rupees(finalPrice)}</span>
+                            <span>{grantsLifetime ? 'Lifetime access — free' : rupees(finalPrice)}</span>
                         </div>
                     </div>
 
@@ -288,12 +289,14 @@ export default function SubscriptionCheckoutModal({ open, onClose, plan, cycle, 
                                 <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Processing
                             </>
                         ) : (
-                            isFreeWithCode ? 'Activate for free' : `Pay ${rupees(finalPrice)}`
+                            grantsLifetime ? 'Activate lifetime access' : isFreeWithCode ? 'Activate for free' : `Pay ${rupees(finalPrice)}`
                         )}
                     </Button>
 
                     <p className="text-center text-xs text-muted-foreground">
-                        {isFreeWithCode
+                        {grantsLifetime
+                            ? 'This code gives you this plan for life. No payment is needed.'
+                            : isFreeWithCode
                             ? 'Your promo code covers the full price, so no payment is needed.'
                             : 'Secure payment via Razorpay. You can cancel anytime.'}
                     </p>

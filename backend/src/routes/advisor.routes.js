@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const db = require("../models");
 const { createCrudController, createCrudRoutes } = require("../utils/crudController");
+const { stripLifetimeFields } = require('../services/SubscriptionService');
 const { authMiddleware, adminMiddleware, optionalAuthenticate } = require("../middleware/auth");
 
 /**
@@ -651,7 +652,7 @@ createCrudRoutes(
   // Reads stay as described above. Writes are staff-only: an advisor
   // subscription exists only because a verified payment created it
   // (POST /payments/verify). A client-created row was a free subscription.
-  { read: [authMiddleware], write: [authMiddleware, adminMiddleware] }
+  { read: [authMiddleware], write: [authMiddleware, adminMiddleware, stripLifetimeFields] }
 );
 
 router.use('/subscriptions', subRouter);

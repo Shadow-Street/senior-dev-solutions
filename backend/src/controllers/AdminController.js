@@ -38,7 +38,7 @@ class AdminController {
             // product, so neither belongs in subscribers, churn or MRR.
             const platformRows = await db.Subscription.findAll({
                 where: { advisor_id: null, finfluencer_id: null },
-                attributes: ['id', 'status', 'billing_cycle', 'plan_id', 'plan_type', 'end_date'],
+                attributes: ['id', 'status', 'billing_cycle', 'plan_id', 'plan_type', 'end_date', 'is_lifetime'],
                 include: [{ model: db.SubscriptionPlan, attributes: ['id', 'name', 'price', 'price_monthly', 'price_annually'] }]
             });
             const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; }; // NULL/garbage price counts as 0
@@ -48,7 +48,10 @@ class AdminController {
                 if (plan) return monthlyPrice(plan) === 0 && num(plan.price_annually) === 0;
                 return !sub.end_date && /^(free|basic)$/i.test(String(sub.plan_type || '').trim());
             };
-            const paidRows = platformRows.filter((sub) => !isFreeRow(sub));
+            // Lifetime members pay nothing recurring: they are reported apart, not in MRR or churn.
+            const isLifetimeRow = (sub) => sub.is_lifetime === true || sub.is_lifetime === 1;
+            const lifetimeActive = platformRows.filter((sub) => isLifetimeRow(sub) && sub.status === 'active').length;
+            const paidRows = platformRows.filter((sub) => !isFreeRow(sub) && !isLifetimeRow(sub));
 
             // 1. Total & Active Subscribers
             const totalSubscribers = paidRows.length;
@@ -138,7 +141,8 @@ class AdminController {
                     total: totalSubscribers,
                     active: activeSubscribers,
                     cancelled: cancelledSubscribers,
-                    churnRate: parseFloat(churnRate)
+                    churnRate: parseFloat(churnRate),
+                    lifetime: lifetimeActive
                 },
                 financials: {
                     mrr: Math.round(mrr),

@@ -8,7 +8,7 @@ import apiClient from '@/lib/apiClient';
  * in FINNHUB_API_KEY on the server and is never shipped to the browser.
  *
  * The public surface (getStockPrice, getMultipleStocks, searchStocks,
- * subscribe, getTrendingStocks, getMarketStatus) is unchanged, so existing
+ * subscribe, getTrendingStocksLive, getMarketStatus) is unchanged, so existing
  * callers keep working.
  */
 class LiveStockAPI {
@@ -33,20 +33,11 @@ class LiveStockAPI {
     return { isOpen, status: isOpen ? 'Market Open' : 'Market Closed' };
   }
 
-  /**
-   * Default watchlist. The authoritative list lives on the server
-   * (MARKET_SYMBOLS); this is only the seed used before the first response
-   * arrives. Prefer getTrendingStocksLive() where an await is possible.
-   */
-  getTrendingStocks() {
-    return ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'META'];
-  }
-
   /** Server-resolved watchlist symbols. */
   async getTrendingStocksLive() {
     const market = await this.getMarketData();
     const symbols = (market?.stocks || []).map(s => s.symbol);
-    return symbols.length ? symbols : this.getTrendingStocks();
+    return symbols;
   }
 
   _cached(key) {

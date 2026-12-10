@@ -104,7 +104,8 @@ function validateRoom(input) {
   if (!ROOM_TYPES.includes(roomType)) err('room_type', 'Unknown room type');
 
   const symbol = String(input.stock_symbol ?? '').trim().toUpperCase();
-  if (symbol && !/^[A-Z0-9&._-]{1,20}$/.test(symbol)) err('stock_symbol', 'Stock symbol may use letters, digits, &, ., _ and - (max 20)');
+  // An optional leading ^ admits index symbols from the stock master (^NSEI, ^BSESN).
+  if (symbol && !/^\^?[A-Z0-9&._-]{1,20}$/.test(symbol)) err('stock_symbol', 'Stock symbol may use letters, digits, &, ., _ and - (max 20)');
   if (roomType === 'stock_specific' && !symbol) err('stock_symbol', 'Stock symbol is required for stock-specific rooms');
 
   let plan = normalizePlan(input.required_plan);

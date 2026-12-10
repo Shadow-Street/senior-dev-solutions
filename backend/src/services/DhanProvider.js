@@ -280,14 +280,14 @@ class InstrumentMaster {
      * Stream the CSV, enforcing a total size cap and a line length cap, and
      * abort the request cleanly when either is exceeded.
      */
-    async download() {
+    async download({ url = this.url, toRow = InstrumentMaster.toRow, maxBytes = this.maxBytes } = {}) {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), 120000);
         try {
-            const res = await fetch(this.url, { signal: ac.signal });
+            const res = await fetch(url, { signal: ac.signal });
             if (!res.ok || !res.body) throw new Error(`instrument master HTTP ${res.status}`);
             const declared = Number(res.headers.get('content-length'));
-            if (Number.isFinite(declared) && declared > this.maxBytes) {
+            if (Number.isFinite(declared) && declared > maxBytes) {
                 throw new Error('instrument master too large');
             }
 
@@ -305,13 +305,13 @@ class InstrumentMaster {
                     header = Object.fromEntries(cols.map((c, i) => [c.trim(), i]));
                     return;
                 }
-                const row = InstrumentMaster.toRow(cols, header);
+                const row = toRow(cols, header);
                 if (row) rows.push(row);
             };
 
             for await (const chunk of res.body) {
                 total += chunk.length;
-                if (total > this.maxBytes) throw new Error('instrument master too large');
+                if (total > maxBytes) throw new Error('instrument master too large');
                 buffer += decoder.decode(chunk, { stream: true });
                 let nl;
                 while ((nl = buffer.indexOf('\n')) >= 0) {
@@ -805,4 +805,4 @@ function istDate(sec) {
     return new Date(sec * 1000 + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-module.exports = { DhanProvider, InstrumentMaster, RateGate, parseSymbol, isIndianSymbol, UNIVERSE_INDEX_SYMBOLS };
+module.exports = { DhanProvider, InstrumentMaster, RateGate, parseSymbol, isIndianSymbol, UNIVERSE_INDEX_SYMBOLS, INDEX_ALIASES };

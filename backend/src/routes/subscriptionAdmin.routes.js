@@ -19,6 +19,8 @@ const db = require('../models');
 const { authMiddleware, adminMiddleware } = require('../middleware/auth');
 
 const router = express.Router();
+// Lifetime grants / revokes (LIFE-1); sibling file keeps this one about the list.
+router.use('/', require('./lifetimeAdmin.routes'));
 
 const STATUSES = ['all', 'active', 'cancelling', 'cancelled', 'expired'];
 const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -82,7 +84,7 @@ router.get('/users', authMiddleware, adminMiddleware, async (req, res) => {
       searchClauses.push({ plan_type: like });
     }
     const searchWhere = searchClauses.length ? { [Op.or]: searchClauses } : {};
-    const where = { [Op.and]: [searchWhere, statusWhere(status, now)] };
+    const where = { [Op.and]: [searchWhere, statusWhere(status, now), ...(q.lifetime === '1' ? [{ is_lifetime: true }] : [])] };
 
     const [total, rows, ...counts] = await Promise.all([
       db.Subscription.count({ where }),
@@ -132,6 +134,7 @@ router.get('/users', authMiddleware, adminMiddleware, async (req, res) => {
         status: effectiveStatus(s, now),
         cancel_at_period_end: Boolean(s.cancelAtPeriodEnd),
         auto_renew: Boolean(s.auto_renew),
+        is_lifetime: Boolean(s.is_lifetime),
       };
     });
 

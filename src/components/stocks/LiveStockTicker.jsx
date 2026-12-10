@@ -25,6 +25,8 @@ export default function LiveStockTicker({ className = "" }) {
   const [stocks, setStocks] = useState([]);
   const [status, setStatus] = useState('loading'); // loading | ready | empty | error
   const [isPlaying, setIsPlaying] = useState(true);
+  // meta.delayed: end-of-day snapshot (IndianAPI fallback), never labelled live.
+  const [endOfDay, setEndOfDay] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,6 +37,7 @@ export default function LiveStockTicker({ className = "" }) {
       try {
         const market = await stockAPI.getMarketData();
         if (cancelled) return;
+        setEndOfDay(Boolean(market?.meta?.delayed));
 
         const live = (market?.stocks || []).filter(
           s => s && Number.isFinite(Number(s.current_price)) && Number(s.current_price) > 0
@@ -61,7 +64,8 @@ export default function LiveStockTicker({ className = "" }) {
     return () => { cancelled = true; clearInterval(refresh); };
   }, []);
 
-  const PriceChange = ({ change }) => {
+  const PriceChange = ({ change: raw }) => {
+    const change = Number(raw) || 0;
     const isPositive = change >= 0;
     const colorClass = isPositive ? "text-positive" : "text-sell-muted-foreground";
     const Icon = isPositive ? TrendingUp : TrendingDown;
@@ -93,7 +97,13 @@ export default function LiveStockTicker({ className = "" }) {
           <div className="flex shrink-0 items-center gap-2 border-r border-divider px-3 py-3 sm:px-4">
             <Activity className="h-5 w-5 text-protocall-blue" />
             <h3 className="hidden text-sm font-semibold text-foreground sm:block">Live Market</h3>
-            <MarketStatusBadge openLabel="Live" />
+            {endOfDay ? (
+              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-divider bg-surface-2 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-subtle">
+                End of day
+              </span>
+            ) : (
+              <MarketStatusBadge openLabel="Live" />
+            )}
           </div>
 
           <div className="relative min-w-0 flex-1">

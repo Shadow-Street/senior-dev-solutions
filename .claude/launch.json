@@ -49,6 +49,35 @@
         "--strictPort"
       ],
       "port": 8081
+    },
+    {
+      "name": "api-redis",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=4001",
+        "REDIS_URL=redis://127.0.0.1:6379",
+        "npm",
+        "--prefix",
+        "backend",
+        "run",
+        "dev"
+      ],
+      "port": 4001
+    },
+    {
+      "name": "api-redis-down",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=4002",
+        "REDIS_URL=redis://127.0.0.1:6390",
+        "STOCK_MASTER_SYNC=off",
+        "npm",
+        "--prefix",
+        "backend",
+        "run",
+        "dev"
+      ],
+      "port": 4002
     }
   ]
 }

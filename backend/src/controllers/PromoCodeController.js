@@ -11,8 +11,11 @@
  *   expires_at, is_active, applicable_to, min_order_amount,
  *   one_time_per_user, applies_to_renewal
  */
+const { Op } = require('sequelize');
 const db = require('../models');
+const { ASSIGNABLE_ROLES } = require('../utils/roles');
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_RE = /^[A-Z0-9_-]{3,32}$/;
 
 const isBlank = (v) => v === undefined || v === null || v === '';
@@ -94,7 +97,66 @@ function parsePayload(body, { partial = false } = {}) {
         }
     }
 
+    if (has('grants_lifetime')) {
+        if (typeof body.grants_lifetime !== 'boolean') return { error: 'grants_lifetime must be true or false' };
+        data.grants_lifetime = body.grants_lifetime;
+    }
+
+    if (has('allowed_user_ids')) {
+        const a = body.allowed_user_ids;
+        if (isBlank(a)) data.allowed_user_ids = null;
+        else if (!Array.isArray(a) || !a.every((id) => typeof id === 'string' && UUID_RE.test(id))) {
+            return { error: 'allowed_user_ids must be a list of user ids' };
+        } else {
+            const ids = [...new Set(a.map((id) => id.toLowerCase()))];
+            if (ids.length > 500) return { error: 'allowed_user_ids can hold at most 500 users' };
+            data.allowed_user_ids = ids.length ? ids : null;
+        }
+    }
+
+    if (has('allowed_roles')) {
+        const a = body.allowed_roles;
+        if (isBlank(a)) data.allowed_roles = null;
+        else if (!Array.isArray(a) || !a.every((r) => ASSIGNABLE_ROLES.includes(r))) {
+            return { error: `allowed_roles must be a list of: ${ASSIGNABLE_ROLES.join(', ')}` };
+        } else {
+            data.allowed_roles = a.length ? [...new Set(a)] : null;
+        }
+    }
+
     return { data };
+}
+
+/** Every listed user id must exist (a typo would silently make the code unusable). */
+async function unknownUsersProblem(ids) {
+    if (!ids || !ids.length) return null;
+    const found = await db.User.findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id'] });
+    const have = new Set(found.map((u) => String(u.id).toLowerCase()));
+    return ids.every((id) => have.has(id)) ? null : 'allowed_user_ids contains a user that does not exist';
+}
+
+/**
+ * A lifetime code gives a paid platform plan away for good: it must be exactly 100%, no flat
+ * amount, and limited to active paid platform plans (or "all", which never reaches advisor plans).
+ * `state` is the code as it will be stored.
+ */
+// Once-per-user alone is not enough: every throwaway account would get a paid plan for good.
+const LIFETIME_NEEDS_CAP = 'A lifetime code needs a total usage limit or a list of allowed users';
+const { lifetimeCodeIsCapped } = require('../services/CouponService');
+
+async function lifetimeProblem(state) {
+    if (!state.grants_lifetime) return null;
+    if (Number(state.discount_percent) !== 100 || Number(state.discount_amount) > 0) {
+        return 'A lifetime code must be exactly 100% off with no flat amount';
+    }
+    if (!lifetimeCodeIsCapped(state)) return LIFETIME_NEEDS_CAP;
+    let plans = state.applicable_to;
+    if (typeof plans === 'string' && plans !== 'all') { try { plans = JSON.parse(plans); } catch (e) { plans = 'all'; } }
+    if (!Array.isArray(plans) || plans.length === 0) return null;
+    const rows = await db.SubscriptionPlan.findAll({ where: { id: { [Op.in]: plans } } });
+    const ok = rows.length === plans.length && rows.every((p) =>
+        p.is_active !== false && !p.advisor_id && !p.finfluencer_id && (Number(p.price_monthly) > 0 || Number(p.price) > 0));
+    return ok ? null : 'A lifetime code can only apply to active paid platform plans';
 }
 
 /**
@@ -143,6 +205,9 @@ class PromoCodeController {
             }
             const problem = freeCodeProblem({ one_time_per_user: false, ...data });
             if (problem) return res.status(400).json({ error: problem });
+            const extra = await unknownUsersProblem(data.allowed_user_ids)
+                || await lifetimeProblem({ applicable_to: 'all', ...data });
+            if (extra) return res.status(400).json({ error: extra });
             const row = await db.PromoCode.create({
                 applicable_to: 'all',
                 is_active: true,
@@ -183,6 +248,13 @@ class PromoCodeController {
                 ...data,
             });
             if (problem) return res.status(400).json({ error: problem });
+            const extra = await unknownUsersProblem(data.allowed_user_ids)
+                || await lifetimeProblem({
+                    grants_lifetime: row.grants_lifetime, discount_percent: row.discount_percent,
+                    discount_amount: row.discount_amount, applicable_to: row.applicable_to,
+                    max_uses: row.max_uses, allowed_user_ids: row.allowed_user_ids, ...data,
+                });
+            if (extra) return res.status(400).json({ error: extra });
             await row.update(data);
             res.json(row);
         } catch (e) {

@@ -177,3 +177,27 @@ describe('SubscriptionCheckoutModal', () => {
     expect(screen.getByRole('button', { name: /Pay ₹999/ })).not.toBeDisabled()
   })
 })
+
+describe('SubscriptionCheckoutModal lifetime', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('a lifetime code shows "Lifetime access — free" and activates through the free path', async () => {
+    subscriptionApi.validatePromo.mockResolvedValue(quote(0, { grants_lifetime: true }))
+    subscriptionApi.createOrder.mockResolvedValue({ success: true, free: true, subscription: { id: 's' } })
+    const { onSuccess } = open()
+    await apply()
+    expect(await screen.findByText('Lifetime access — free')).toBeInTheDocument()
+    expect(screen.getByText('Lifetime')).toBeInTheDocument() // cycle label, not "monthly"
+    expect(screen.queryByText('monthly')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Activate lifetime access' }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+    expect(loadRazorpay).not.toHaveBeenCalled()
+  })
+
+  it.each(['LIFETIME_ACTIVE', 'LIFETIME'])('409 %s reads "You already have lifetime access."', async (code) => {
+    subscriptionApi.createOrder.mockRejectedValue({ response: { status: 409, data: { error: 'Conflict', code } } })
+    open()
+    fireEvent.click(screen.getByRole('button', { name: /Pay/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You already have lifetime access.')
+  })
+})

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import apiClient from "@/lib/apiClient";
-import { subscriptionApi } from "@/lib/subscriptionApi";
+import { subscriptionApi, isLifetimeSubscription } from "@/lib/subscriptionApi";
 import { formatINR, formatDate, daysUntil } from "@/lib/format";
 import { createPageUrl } from "@/utils";
 
@@ -152,6 +152,7 @@ export default function ProfileBillingSection() {
   const sub = billing?.subscription;
   const last = billing?.last_payment;
   const isFree = Boolean(sub?.is_free);
+  const isLifetime = isLifetimeSubscription(sub);
   const isActive = String(sub?.status || "").toLowerCase() === "active";
   const remaining = daysUntil(sub?.end_date);
   const endLabel = sub?.cancel_at_period_end ? "Ends" : sub?.renews ? "Renews" : "Expires";
@@ -192,8 +193,11 @@ export default function ProfileBillingSection() {
                     >
                       {sub.status || "inactive"}
                     </Badge>
+                    {isLifetime && <Badge className="border-premium/30 bg-premium-muted text-premium-muted-foreground">Lifetime</Badge>}
                   </div>
-                  {isFree ? (
+                  {isLifetime ? (
+                    <p className="mt-1 text-sm text-subtle">Never expires. Lifetime access, nothing to renew.</p>
+                  ) : isFree ? (
                     <p className="mt-1 text-sm text-subtle">Included with your account. It never expires.</p>
                   ) : (
                     <p className="mt-1 flex items-center gap-1.5 text-sm text-subtle">
@@ -204,18 +208,18 @@ export default function ProfileBillingSection() {
                   )}
                 </div>
 
-                <Link to={createPageUrl("Subscription")}>
+                {!isLifetime && <Link to={createPageUrl("Subscription")}>
                   <Button className="group bg-primary text-primary-foreground hover:bg-primary/90">
                     {isFree ? "Upgrade plan" : "Change plan"}
                     <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />
                   </Button>
-                </Link>
+                </Link>}
               </div>
 
               <dl className="mt-5 grid gap-4 border-t border-divider pt-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Billing cycle</dt>
-                  <dd className="mt-0.5 text-sm font-medium capitalize text-foreground">{isFree ? "—" : sub.billing_cycle || "—"}</dd>
+                  <dd className="mt-0.5 text-sm font-medium capitalize text-foreground">{isFree ? "—" : isLifetime ? "Lifetime" : sub.billing_cycle || "—"}</dd>
                 </div>
                 <div>
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Started</dt>

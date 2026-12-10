@@ -272,6 +272,15 @@ export const marketAPI = {
   },
 };
 
+// Stock master (canonical symbol list: RELIANCE.NS, ^NSEI, ...). See docs/engineering/lifetime-and-stock-master-plan.md.
+export const stockMasterApi = {
+  search: (params) => apiClient.get('/stocks/master/search', { params }).then((r) => r.data),
+  lookup: (symbols) => apiClient.get('/stocks/master/lookup', { params: { symbols: symbols.join(',') } }).then((r) => r.data),
+  get: (symbol) => apiClient.get(`/stocks/master/${encodeURIComponent(symbol)}`).then((r) => r.data),
+  update: (symbol, patch) => apiClient.patch(`/stocks/master/${encodeURIComponent(symbol)}`, patch).then((r) => r.data),
+  status: () => apiClient.get('/admin/stock-master/status').then((r) => r.data),
+  sync: () => apiClient.post('/admin/stock-master/sync').then((r) => r.data),
+};
 
 // Generic Entity API creator
 export const createEntityAPI = (endpoint) => {

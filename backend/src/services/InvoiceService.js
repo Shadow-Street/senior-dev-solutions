@@ -173,7 +173,9 @@ class InvoiceService {
 
             // Row 1
             doc.text(`${invoice.plan_name} Subscription`, 60, contentTop);
-            doc.text(`${invoice.billing_period_start.toLocaleDateString()} - ${invoice.billing_period_end.toLocaleDateString()}`, 250, contentTop);
+            // Lifetime rows end on the 9999 sentinel: print the word, not a year nobody will see.
+            const periodEnd = new Date(invoice.billing_period_end).getUTCFullYear() >= 9999 ? 'Lifetime' : invoice.billing_period_end.toLocaleDateString();
+            doc.text(`${invoice.billing_period_start.toLocaleDateString()} - ${periodEnd}`, 250, contentTop);
             doc.text(`₹${parseFloat(invoice.amount).toFixed(2)}`, 450, contentTop, { width: 100, align: 'right' });
 
             // Line Separator

@@ -456,6 +456,10 @@ test('validateRoom normalises plans and symbols', () => {
   assert.equal(validateRoom({ name: 'Ab', required_plan: 'vip' }).data.is_premium, true);
   assert.equal(validateRoom({ name: 'Ab', stock_symbol: 'tcs;drop' }).errors.length, 1);
   assert.equal(validateRoom({ name: 'Ab', room_type: 'stock_specific', stock_symbol: 'm&m' }).data.stock_symbol, 'M&M');
+  // master symbols: exchange suffix and index caret; a caret anywhere else is still refused
+  assert.equal(validateRoom({ name: 'Ab', room_type: 'stock_specific', stock_symbol: 'reliance.ns' }).data.stock_symbol, 'RELIANCE.NS');
+  assert.equal(validateRoom({ name: 'Ab', room_type: 'stock_specific', stock_symbol: '^nsei' }).data.stock_symbol, '^NSEI');
+  assert.equal(validateRoom({ name: 'Ab', stock_symbol: 'NS^EI' }).errors.length, 1);
 });
 
 test('a room owner cannot lift an archive, lock or ban by editing their room', async () => {

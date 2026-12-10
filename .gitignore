@@ -67,3 +67,6 @@ dumps/
 
 # Claude Code local-only settings
 .claude/settings.local.json
+
+# Local-only e2e test fixtures (generated test passwords)
+e2e/*.local.json

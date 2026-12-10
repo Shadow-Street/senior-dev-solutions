@@ -539,6 +539,10 @@ module.exports = {
     min_order_amount: DataTypes.DECIMAL(10, 2),
     one_time_per_user: { type: DataTypes.BOOLEAN, defaultValue: false }, // If true, user can use only once
     applies_to_renewal: { type: DataTypes.BOOLEAN, defaultValue: true }, // If true, discount applies to renewals too
+    // Migration 027. A 100% code that grants a lifetime plan; optional user / role restriction (NULL or [] = everyone).
+    grants_lifetime: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    allowed_user_ids: DataTypes.JSON,
+    allowed_roles: DataTypes.JSON,
     created_by: DataTypes.UUID // Admin ID who created
   }),
   SubscriptionTransaction: createModel('subscription_transactions', {
@@ -582,7 +586,11 @@ module.exports = {
     payment_method_id: DataTypes.STRING,
     razorpay_subscription_id: DataTypes.STRING,
     // Redirect flow
-    redirect_url: DataTypes.STRING
+    redirect_url: DataTypes.STRING,
+    // Lifetime plans (migration 027): end_date is the 9999-12-31 sentinel, auto_renew false.
+    is_lifetime: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    granted_by: DataTypes.UUID, // admin user id; NULL for coupon grants
+    grant_source: DataTypes.STRING(20) // 'admin' | 'coupon'
   }),
   SubscriptionPlan: createModel('subscription_plans', {
     name: DataTypes.STRING,
@@ -1235,6 +1243,19 @@ module.exports = {
     status: { type: DataTypes.STRING, defaultValue: 'recorded' },
     income_date: DataTypes.DATE,
     recorded_by: DataTypes.UUID
+  }),
+  // IndianAPI end-of-day snapshots (migration 029): one row per feed, normalised payload.
+  MarketFeedSnapshot: createModel('market_feed_snapshots', {
+    feed: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+    payload: DataTypes.JSON,
+    fetched_at: DataTypes.DATE,
+    attempted_at: DataTypes.DATE,
+    last_error: DataTypes.STRING(64),
+  }),
+  // Monthly external API request counter (migration 029), e.g. usage_key 'indianapi:2026-12'.
+  ApiRequestUsage: createModel('api_request_usage', {
+    usage_key: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+    count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   }),
   FinancialAuditLog: createModel('financial_audit_logs', {
     admin_id: DataTypes.UUID,

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import apiClient from "@/lib/apiClient";
+import { isLifetimeSubscription } from "@/lib/subscriptionApi";
 
 export default function SubscriptionAnalytics() {
     const { user } = useAuth();
@@ -91,7 +92,8 @@ export default function SubscriptionAnalytics() {
     }
 
     const currentSubscription = analytics?.currentSubscription;
-    const daysRemaining = currentSubscription ? Math.ceil(
+    const lifetime = isLifetimeSubscription(currentSubscription);
+    const daysRemaining = currentSubscription && !lifetime ? Math.ceil(
         (new Date(currentSubscription.end_date) - new Date()) / (1000 * 60 * 60 * 24)
     ) : 0;
 
@@ -112,6 +114,7 @@ export default function SubscriptionAnalytics() {
                                 <p className="text-sm font-medium text-subtle">Current Plan</p>
                                 <p className="text-2xl font-bold text-foreground mt-1">
                                     {currentSubscription?.plan_type || 'Free'}
+                                    {lifetime && <Badge className="ml-2 align-middle bg-premium-muted text-premium-muted-foreground">Lifetime</Badge>}
                                 </p>
                             </div>
                             <div className="p-3 bg-premium-muted rounded-full">
@@ -142,7 +145,7 @@ export default function SubscriptionAnalytics() {
                         <div className="flex items-center justify-between">
                             <div>
                                 <p className="text-sm font-medium text-subtle">Days Remaining</p>
-                                <p className="text-2xl font-bold text-foreground mt-1">{daysRemaining}</p>
+                                <p className="text-2xl font-bold text-foreground mt-1">{lifetime ? 'Never expires' : daysRemaining}</p>
                             </div>
                             <div className="p-3 bg-premium-muted rounded-full">
                                 <Calendar className="w-6 h-6 text-primary" />
@@ -151,6 +154,7 @@ export default function SubscriptionAnalytics() {
                     </CardContent>
                 </Card>
 
+                {!lifetime && (
                 <Card>
                     <CardContent className="p-6">
                         <div className="flex items-center justify-between">
@@ -170,6 +174,7 @@ export default function SubscriptionAnalytics() {
                         </div>
                     </CardContent>
                 </Card>
+                )}
             </div>
 
             {/* Current Subscription Details */}
@@ -197,11 +202,12 @@ export default function SubscriptionAnalytics() {
                             <div>
                                 <p className="text-sm text-subtle">End Date</p>
                                 <p className="text-lg font-semibold">
-                                    {new Date(currentSubscription.end_date).toLocaleDateString()}
+                                    {lifetime ? 'Never expires' : new Date(currentSubscription.end_date).toLocaleDateString()}
                                 </p>
                             </div>
                         </div>
 
+                        {!lifetime && (
                         <div>
                             <div className="flex justify-between text-sm mb-2">
                                 <span className="text-subtle">Subscription Progress</span>
@@ -212,8 +218,9 @@ export default function SubscriptionAnalytics() {
                                 className="h-2"
                             />
                         </div>
+                        )}
 
-                        {autopayStatus?.cancelAtPeriodEnd && (
+                        {!lifetime && autopayStatus?.cancelAtPeriodEnd && (
                             <div className="bg-hold-muted border-2 border-hold/30 rounded-lg p-4">
                                 <div className="flex items-start gap-3">
                                     <AlertCircle className="w-5 h-5 text-hold-muted-foreground mt-0.5 flex-shrink-0" />

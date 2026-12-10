@@ -96,6 +96,42 @@ export function isFreeSubscription(subscription) {
   return /^(free|basic)$/i.test(String(subscription.plan_type || '').trim()) && !subscription.end_date;
 }
 
+/** Lifetime access: never expires, nothing to renew, cancel or buy. */
+export function isLifetimeSubscription(subscription) {
+  if (!subscription) return false;
+  if (subscription.is_lifetime === true || subscription.is_lifetime === 1) return true;
+  // Server sentinel for lifetime rows (some endpoints omit the flag).
+  return !!subscription.end_date && new Date(subscription.end_date).getUTCFullYear() >= 9999;
+}
+
+const LIFETIME_MESSAGES = {
+  AUTOPAY_ACTIVE: 'This user has autopay running. Ask them to cancel autopay first, then grant lifetime access.',
+  ALREADY_LIFETIME: 'This user already has lifetime access on that plan.',
+  USER_INACTIVE: 'This user account is not active.',
+  USER_NOT_FOUND: 'User not found.',
+  PLAN_INVALID: 'That plan cannot be granted as lifetime access.',
+  NO_LIFETIME: 'This user has no active lifetime access.',
+  REASON_REQUIRED: 'Enter a reason (3 to 500 characters).',
+  LIFETIME_ACTIVE: 'You already have lifetime access.',
+  LIFETIME: 'You already have lifetime access.',
+};
+
+/** Friendly text for a lifetime error code; falls back to the server message. */
+export function lifetimeErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
+  return LIFETIME_MESSAGES[error?.response?.data?.code] || apiErrorMessage(error, fallback);
+}
+
+/** Super-admin lifetime grants. Server rules live in docs/engineering/lifetime-and-stock-master-plan.md. */
+export const lifetimeAdminApi = {
+  searchUsers: (q) => apiClient.get('/subscriptions/admin/lifetime/user-search', { params: { q } }).then((r) => r.data?.items || []),
+  eligiblePlans: () => apiClient.get('/subscriptions/admin/lifetime/eligible-plans').then((r) => r.data?.items || []),
+  list: ({ status = 'active', q, page = 1 } = {}) =>
+    apiClient.get('/subscriptions/admin/lifetime', { params: { status, q: q || undefined, page } }).then((r) => r.data),
+  grant: (userId, { plan_id, reason }) => apiClient.post(`/subscriptions/admin/users/${userId}/lifetime`, { plan_id, reason }).then((r) => r.data),
+  revoke: (userId, { reason }) => apiClient.delete(`/subscriptions/admin/users/${userId}/lifetime`, { data: { reason } }).then((r) => r.data),
+  history: (userId) => apiClient.get(`/subscriptions/admin/users/${userId}/lifetime/history`).then((r) => r.data?.items || []),
+};
+
 /** Rupee text, e.g. ₹1,499 or ₹499.50; "—" for anything that is not a number. */
 export function rupees(value) {
   return formatINR(value);

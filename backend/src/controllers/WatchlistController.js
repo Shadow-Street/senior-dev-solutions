@@ -1,7 +1,9 @@
 const db = require("../models");
 const { FinDataService } = require("../services/FinDataService");
+const { StockMaster } = require("../services/StockMasterService");
 
 const MAX_WATCHLIST = 200;
+
 
 exports.getWatchlist = async (req, res) => {
     try {
@@ -33,13 +35,14 @@ exports.getWatchlist = async (req, res) => {
 
         // Fetch live data
         const liveDataMap = await FinDataService.getBulkQuotes(symbols);
+        const masterNames = await StockMaster.names(symbols.filter((s) => !(liveDataMap[s] && liveDataMap[s].name)));
 
         // Transform simple symbol list into rich objects
         const enrichedStocks = symbols.map(symbol => {
             const data = liveDataMap[symbol] || {};
             return {
                 symbol,
-                name: data.name || symbol,
+                name: data.name || masterNames.get(symbol) || symbol,
                 current_price: data.current_price || 0,
                 change: data.change || 0,
                 change_percent: data.change_percent || 0,
@@ -72,6 +75,14 @@ exports.addToWatchlist = async (req, res) => {
         // value is stored and later sent to the quote provider.
         if (!/^[A-Z0-9&._:-]{1,32}$/.test(symbol)) {
             return res.status(400).json({ error: "That is not a valid stock symbol" });
+        }
+        // NSE/BSE symbols must be a listed, active stock in the stock master.
+        const listed = await StockMaster.checkTradable(symbol);
+        if (!listed.ok) {
+            return res.status(400).json({
+                error: listed.reason === 'INACTIVE_STOCK' ? "That stock is no longer listed" : "We could not find that stock",
+                code: listed.reason,
+            });
         }
 
         let watchlist = await db.Watchlist.findOne({ where: { user_id: userId, is_default: true } });

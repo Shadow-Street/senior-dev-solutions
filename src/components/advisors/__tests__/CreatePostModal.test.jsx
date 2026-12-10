@@ -12,6 +12,8 @@ vi.mock('@/lib/withdrawalsApi', async (importOriginal) => ({ ...(await importOri
 vi.mock('@/lib/apiClient', () => ({ Review: { filter: vi.fn() }, default: { get: vi.fn() } }))
 vi.mock('@/lib/advisorApi', () => ({ advisorApi: { plans: vi.fn(), usage: vi.fn() } }))
 
+vi.mock('@/components/stocks/LiveStockAPI', () => ({ stockAPI: { searchStocks: vi.fn().mockResolvedValue([{ symbol: 'ABC.NS', name: 'ABC Ltd', exchange: 'NSE' }]), getStockPrice: vi.fn() } }))
+
 import { advisorApi } from '@/lib/advisorApi'
 import CreatePostModal from '../CreatePostModal'
 
@@ -121,7 +123,10 @@ describe('CreatePostModal allowance', () => {
     fireEvent.click(screen.getByRole('combobox', { name: /post type/i }))
     fireEvent.click(await screen.findByRole('option', { name: /Market analysis/ }))
     expect(screen.queryByTestId('post-allowance')).not.toBeInTheDocument()
+    // The symbol now comes from the stock-master picker, not free text.
     fireEvent.change(screen.getByLabelText('Stock symbol'), { target: { value: 'abc' } })
+    fireEvent.click(await screen.findByRole('button', { name: /ABC\.NS/ }))
+    expect(screen.getByTestId('stock_symbol-selected')).toHaveTextContent('ABC.NS')
     fireEvent.change(screen.getByLabelText(/Target price/), { target: { value: '120' } })
     expect(await screen.findByTestId('post-allowance')).toHaveTextContent('has used 2 of 2')
   })

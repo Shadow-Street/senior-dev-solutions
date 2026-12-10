@@ -3,9 +3,11 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Search, TrendingUp, TrendingDown, Loader2 } from "lucide-react";
+import PropTypes from "prop-types";
 import { stockAPI } from "./LiveStockAPI";
 
-export default function StockSearch({ onStockSelect, placeholder = "Search stocks..." }) {
+// withPrices=false skips the per-result live quote calls (pickers only need symbol + name).
+export default function StockSearch({ onStockSelect, placeholder = "Search stocks...", id, withPrices = true }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -26,6 +28,7 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
         setResults(stocks.slice(0, 10)); // Show top 10 results
         setShowResults(true);
 
+        if (!withPrices) return;
         // Fetch live prices for search results
         const pricePromises = stocks.slice(0, 5).map(async (stock) => {
           try {
@@ -47,7 +50,7 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
     }, 300);
 
     return () => clearTimeout(searchTimer);
-  }, [query]);
+  }, [query, withPrices]);
 
   const handleStockSelect = (stock) => {
     const stockWithPrice = {
@@ -70,6 +73,7 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
       <div className="relative">
         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
         <Input
+          id={id}
           placeholder={placeholder}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -87,24 +91,27 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
           {results.map((stock) => {
             const price = priceData[stock.symbol];
             return (
-              <div
+              <button
+                type="button"
                 key={stock.symbol}
-                className="flex items-center justify-between p-3 hover:bg-surface-2 cursor-pointer border-b last:border-b-0"
+                className="flex w-full items-center justify-between p-3 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none border-b last:border-b-0"
                 onClick={() => handleStockSelect(stock)}
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-3">
                     <div>
                       <h4 className="font-semibold text-foreground">{stock.symbol}</h4>
-                      <p className="text-sm text-muted-foreground truncate">{stock.company_name}</p>
+                      <p className="text-sm text-muted-foreground truncate">{stock.name || stock.company_name}</p>
                     </div>
                     <div className="flex gap-2">
                       <Badge variant="outline" className="text-xs">
                         {stock.exchange}
                       </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        {stock.sector}
-                      </Badge>
+                      {stock.sector && (
+                        <Badge variant="outline" className="text-xs">
+                          {stock.sector}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -118,7 +125,7 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
                     </div>
                   </div>
                 )}
-              </div>
+              </button>
             );
           })}
         </Card>
@@ -134,3 +141,10 @@ export default function StockSearch({ onStockSelect, placeholder = "Search stock
     </div>
   );
 }
+
+StockSearch.propTypes = {
+  onStockSelect: PropTypes.func.isRequired,
+  placeholder: PropTypes.string,
+  id: PropTypes.string,
+  withPrices: PropTypes.bool,
+};

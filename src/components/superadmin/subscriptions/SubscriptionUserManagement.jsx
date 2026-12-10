@@ -36,6 +36,7 @@ const EMPTY_COUNTS = { active: 0, cancelling: 0, cancelled: 0, expired: 0 };
  * not exist, so every row read "₹/mo".
  */
 export function priceLabel(item) {
+  if (item.is_lifetime) return 'Free (lifetime)'; // nothing recurring is charged
   if (item.price === null || item.price === undefined) return '—';
   if (Number(item.price) === 0) return 'Free';
   return `${formatINR(item.price)}/${item.billing_cycle === 'annually' ? 'yr' : 'mo'}`;
@@ -43,6 +44,7 @@ export function priceLabel(item) {
 
 /** Free plans (and lifetime grants) have no end date: never "Jan 1, 1970". */
 export function endDateLabel(item) {
+  if (item.is_lifetime) return 'Never expires';
   if (!item.end_date) return item.price !== null && item.price !== undefined && Number(item.price) === 0 ? 'Never (free plan)' : 'No end date';
   return formatDate(item.end_date);
 }
@@ -86,9 +88,11 @@ export default function SubscriptionUserManagement({ permissions = {} }) {
     setError(null);
     try {
       const { data } = await apiClient.get('/subscriptions/admin/users', {
-        params: { status: statusFilter, q: search || undefined, page, limit: PAGE_SIZE },
+        params: { status: statusFilter === 'lifetime' ? 'all' : statusFilter, lifetime: statusFilter === 'lifetime' ? '1' : undefined, q: search || undefined, page, limit: PAGE_SIZE },
       });
-      setItems(Array.isArray(data?.items) ? data.items : []);
+      // Client filter too, in case the server ignores is_lifetime.
+      const rows = Array.isArray(data?.items) ? data.items : [];
+      setItems(statusFilter === 'lifetime' ? rows.filter((r) => r.is_lifetime) : rows);
       setCounts({ ...EMPTY_COUNTS, ...(data?.counts || {}) });
       setTotal(Number(data?.total) || 0);
     } catch (err) {
@@ -159,6 +163,7 @@ export default function SubscriptionUserManagement({ permissions = {} }) {
                 <SelectItem value="cancelling">Cancelling</SelectItem>
                 <SelectItem value="cancelled">Cancelled</SelectItem>
                 <SelectItem value="expired">Expired</SelectItem>
+                <SelectItem value="lifetime">Lifetime only</SelectItem>
               </SelectContent>
             </Select>
             <Button variant="outline" onClick={loadData} disabled={isLoading}>
@@ -248,6 +253,7 @@ export default function SubscriptionUserManagement({ permissions = {} }) {
 
                     <div className="flex flex-col items-end gap-3">
                       {renderStatusBadge(item.status)}
+                      {item.is_lifetime && <Badge className="border-premium/30 bg-premium-muted text-premium-muted-foreground">LIFETIME</Badge>}
                       {item.status === 'cancelling' && permissions.canEdit && (
                         <Button
                           size="sm"

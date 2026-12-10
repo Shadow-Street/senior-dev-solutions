@@ -1,5 +1,6 @@
 const { default: YahooFinance } = require('yahoo-finance2');
-const { createClient } = require('redis');
+const { redisClient } = require('./redisClient');
+const { StockMaster } = require('./StockMasterService');
 const db = require('../models');
 const { Op } = require('sequelize');
 const { DhanProvider } = require('./DhanProvider');
@@ -261,21 +262,6 @@ class MockProvider extends StockDataProvider {
 
 // --- Main Service ---
 
-// Redis Client Configuration
-const redisClient = createClient({
-    url: process.env.REDIS_URL || 'redis://localhost:6379'
-});
-
-redisClient.on('error', (err) => console.log('Redis Client Error', err));
-redisClient.on('connect', () => console.log('Redis Client Connected'));
-
-(async () => {
-    if (!redisClient.isOpen) {
-        await redisClient.connect();
-    }
-})();
-
-const CACHE_TTL = 900; // 15 minutes (min_update_interval)
 
 class FinDataService {
 
@@ -443,7 +429,8 @@ class FinDataService {
                     market_cap: stockData.market_cap,
                     volume: stockData.volume,
                     currency: stockData.currency,
-                    exchange: stockData.exchange
+                    // The stock master owns exchange on its rows; a fallback provider must not rewrite it.
+                    ...(localStock.security_id ? {} : { exchange: stockData.exchange })
                 });
             } else {
                 await db.Stock.create({
@@ -502,7 +489,17 @@ class FinDataService {
     }
 
     static async searchStocks(query) {
-        // With Dhan active, search the whole instrument master (every NSE/BSE
+        // 1. The stock master (Redis, then MySQL): every supported NSE/BSE listing
+        // with ISIN and company name, kept current by StockMasterService.sync().
+        try {
+            const { items } = await StockMaster.search(query, { limit: 20 });
+            if (items.length > 0) {
+                return items.map((i) => ({ symbol: i.symbol, name: i.name, exchange: i.exchange, type: i.instrument_type || 'EQUITY' }));
+            }
+        } catch (err) {
+            if (err.code !== 'BAD_QUERY') console.warn(`[FinDataService] stock master search failed, using fallback: ${err.message}`);
+        }
+        // 2. With Dhan active, search the in-memory instrument master (every NSE/BSE
         // equity and the main indices by symbol and company name).
         if (this.dhanActive) {
             try {
@@ -644,7 +641,7 @@ class FinDataService {
                             market_cap: stockData.market_cap,
                             volume: stockData.volume,
                             currency: stockData.currency,
-                            exchange: stockData.exchange
+                            ...(record.security_id ? {} : { exchange: stockData.exchange })
                         });
                     }
 
@@ -685,7 +682,7 @@ class FinDataService {
                                     market_cap: stockData.market_cap,
                                     volume: stockData.volume,
                                     currency: stockData.currency,
-                                    exchange: stockData.exchange
+                                    ...(record.security_id ? {} : { exchange: stockData.exchange })
                                 });
                             }
 

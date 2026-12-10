@@ -28,10 +28,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { PlusCircle, Edit, Trash2 } from 'lucide-react';
+import { PlusCircle, Edit, Trash2, X } from 'lucide-react';
+import UserPicker from '../chatrooms/UserPicker';
+import { lifetimeAdminApi } from '@/lib/subscriptionApi';
 import { toast } from "sonner";
 import { PromoCode } from '@/api/entities';
 import { format } from 'date-fns';
+
+// Roles a code can be limited to (users.app_role values assignable in the admin UI).
+const PROMO_ROLES = ['user', 'advisor', 'finfluencer', 'portfolio_manager', 'sub_admin', 'admin', 'super_admin'];
+const roleLabel = (r) => r.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 // Promo codes are stored with the real column names: discount_percent OR
 // discount_amount, max_uses / uses_count, expires_at, min_order_amount,
@@ -48,6 +54,9 @@ const blankPromo = () => ({
     one_time_per_user: false,
     applies_to_renewal: true,
     applicable_to: 'all',
+    grants_lifetime: false,
+    allowed_users: [], // [{ id, name }] - form only; sent as allowed_user_ids
+    allowed_roles: [],
     is_active: true,
 });
 
@@ -62,21 +71,30 @@ const toForm = (promo) => ({
     one_time_per_user: !!promo.one_time_per_user,
     applies_to_renewal: promo.applies_to_renewal !== false,
     applicable_to: Array.isArray(promo.applicable_to) ? promo.applicable_to : 'all',
+    grants_lifetime: !!promo.grants_lifetime,
+    allowed_users: (Array.isArray(promo.allowed_user_ids) ? promo.allowed_user_ids : []).map((id) => ({ id, name: String(id) })),
+    allowed_roles: Array.isArray(promo.allowed_roles) ? promo.allowed_roles : [],
     is_active: promo.is_active !== false,
 });
 
 const toPayload = (form) => {
-    const value = Number(form.discount_value);
+    // Lifetime codes are always 100% off, never a flat amount.
+    const lifetime = !!form.grants_lifetime;
+    const value = lifetime ? 100 : Number(form.discount_value);
+    const kind = lifetime ? 'percent' : form.discount_kind;
     return {
         code: String(form.code || '').trim().toUpperCase(),
-        discount_percent: form.discount_kind === 'percent' ? value : null,
-        discount_amount: form.discount_kind === 'flat' ? value : null,
+        discount_percent: kind === 'percent' ? value : null,
+        discount_amount: kind === 'flat' ? value : null,
         max_uses: form.max_uses === '' ? null : Number(form.max_uses),
         expires_at: form.expires_at ? new Date(form.expires_at).toISOString() : null,
         min_order_amount: form.min_order_amount === '' ? null : Number(form.min_order_amount),
         one_time_per_user: !!form.one_time_per_user,
         applies_to_renewal: !!form.applies_to_renewal,
         applicable_to: form.applicable_to,
+        grants_lifetime: !!form.grants_lifetime,
+        allowed_user_ids: form.allowed_users.map((u) => u.id),
+        allowed_roles: form.allowed_roles,
         is_active: !!form.is_active,
     };
 };
@@ -85,6 +103,13 @@ const discountLabel = (promo) => {
     if (Number(promo.discount_percent) > 0) return `${promo.discount_percent}%`;
     if (Number(promo.discount_amount) > 0) return `₹${Number(promo.discount_amount).toLocaleString('en-IN')}`;
     return '—';
+};
+
+const restrictionLabel = (promo) => {
+    const parts = [];
+    if (promo.allowed_user_ids?.length) parts.push(`${promo.allowed_user_ids.length} user${promo.allowed_user_ids.length === 1 ? '' : 's'}`);
+    if (promo.allowed_roles?.length) parts.push(promo.allowed_roles.map(roleLabel).join(', '));
+    return parts.length ? `Only: ${parts.join(' · ')}` : '';
 };
 
 export default function PromoCodeManager({ promoCodes, setPromoCodes, permissions, plans = [] }) {
@@ -115,6 +140,17 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
         setCurrentPromo({ ...currentPromo, applicable_to: next.length ? next : 'all' });
     };
 
+    const setLifetime = (on) => setCurrentPromo({
+        ...currentPromo,
+        grants_lifetime: on,
+        ...(on ? { discount_kind: 'percent', discount_value: 100 } : {}),
+    });
+
+    const toggleRole = (role, checked) => {
+        const cur = currentPromo.allowed_roles;
+        setCurrentPromo({ ...currentPromo, allowed_roles: checked ? [...new Set([...cur, role])] : cur.filter((r) => r !== role) });
+    };
+
     const handleSave = async () => {
         if (!isSuperAdmin) {
             toast.error("Only Super Admins can save promo codes.");
@@ -129,6 +165,11 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
         const payload = toPayload(currentPromo);
         if (payload.discount_percent !== null && (payload.discount_percent < 1 || payload.discount_percent > 100)) {
             toast.error("A percentage discount must be between 1 and 100.");
+            return;
+        }
+
+        if (payload.grants_lifetime && payload.max_uses === null && !payload.one_time_per_user) {
+            toast.error("A lifetime code needs a usage limit (or 'Once per user') so it cannot be claimed without bound.");
             return;
         }
 
@@ -202,7 +243,11 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
                             return (
                                 <TableRow key={promo.id}>
                                     <TableCell className="font-medium">{promo.code}</TableCell>
-                                    <TableCell>{discountLabel(promo)}</TableCell>
+                                    <TableCell>
+                                        {discountLabel(promo)}
+                                        {promo.grants_lifetime && <Badge variant="outline" className="ml-2 border-premium/30 bg-premium-muted text-premium-muted-foreground">Lifetime</Badge>}
+                                        {restrictionLabel(promo) && <p className="text-xs text-muted-foreground">{restrictionLabel(promo)}</p>}
+                                    </TableCell>
                                     <TableCell>{promo.uses_count ?? 0} / {promo.max_uses ? promo.max_uses : 'Unlimited'}</TableCell>
                                     <TableCell>
                                         {promo.expires_at ? new Date(promo.expires_at).toLocaleDateString() : 'No Expiry'}
@@ -236,13 +281,20 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
                             </DialogDescription>
                         </DialogHeader>
                         <div className="grid gap-4 py-4 max-h-[60vh] overflow-y-auto pr-1">
+                            <div className="grid grid-cols-4 items-start gap-4">
+                                <Label htmlFor="grants_lifetime" className="text-right pt-1">Lifetime free access</Label>
+                                <div className="col-span-3 space-y-1">
+                                    <Switch id="grants_lifetime" checked={!!currentPromo?.grants_lifetime} onCheckedChange={setLifetime} />
+                                    <p className="text-xs text-muted-foreground">Redeeming gives the plan forever, free. Fixed at 100% off; set a usage limit or restrict it to specific users below.</p>
+                                </div>
+                            </div>
                             <div className="grid grid-cols-4 items-center gap-4">
                                 <Label htmlFor="code" className="text-right">Code</Label>
                                 <Input id="code" value={currentPromo?.code} onChange={(e) => setCurrentPromo({...currentPromo, code: e.target.value.toUpperCase()})} placeholder="e.g. NEW50" className="col-span-3" />
                             </div>
                             <div className="grid grid-cols-4 items-center gap-4">
                                 <Label htmlFor="discount_kind" className="text-right">Type</Label>
-                                <Select value={currentPromo?.discount_kind} onValueChange={(val) => setCurrentPromo({...currentPromo, discount_kind: val})}>
+                                <Select disabled={currentPromo?.grants_lifetime} value={currentPromo?.discount_kind} onValueChange={(val) => setCurrentPromo({...currentPromo, discount_kind: val})}>
                                     <SelectTrigger id="discount_kind" className="col-span-3">
                                         <SelectValue />
                                     </SelectTrigger>
@@ -254,7 +306,7 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
                             </div>
                             <div className="grid grid-cols-4 items-center gap-4">
                                 <Label htmlFor="discount_value" className="text-right">Value</Label>
-                                <Input id="discount_value" type="number" min="1" max={currentPromo?.discount_kind === 'percent' ? 100 : undefined} value={currentPromo?.discount_value} onChange={(e) => setCurrentPromo({...currentPromo, discount_value: e.target.value})} className="col-span-3" />
+                                <Input id="discount_value" disabled={currentPromo?.grants_lifetime} type="number" min="1" max={currentPromo?.discount_kind === 'percent' ? 100 : undefined} value={currentPromo?.discount_value} onChange={(e) => setCurrentPromo({...currentPromo, discount_value: e.target.value})} className="col-span-3" />
                             </div>
                             <div className="grid grid-cols-4 items-center gap-4">
                                 <Label htmlFor="expires_at" className="text-right">Expiry Date</Label>
@@ -280,6 +332,42 @@ export default function PromoCodeManager({ promoCodes, setPromoCodes, permission
                                                 onChange={(e) => togglePlan(plan.id, e.target.checked)}
                                             />
                                             {plan.name}
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-4 items-start gap-4">
+                                <Label htmlFor="restrict-users" className="text-right pt-1">Restrict to users</Label>
+                                <div className="col-span-3 space-y-2">
+                                    <p className="text-xs text-muted-foreground">Leave empty to allow everyone.</p>
+                                    {currentPromo?.allowed_users.length > 0 && (
+                                        <ul className="flex flex-wrap gap-1" aria-label="Allowed users">
+                                            {currentPromo.allowed_users.map((u) => (
+                                                <li key={u.id}>
+                                                    <Badge variant="secondary" className="gap-1">
+                                                        {u.name || u.email}
+                                                        <button type="button" aria-label={`Remove ${u.name || u.email}`} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                            onClick={() => setCurrentPromo({ ...currentPromo, allowed_users: currentPromo.allowed_users.filter((x) => x.id !== u.id) })}>
+                                                            <X className="h-3 w-3" aria-hidden="true" />
+                                                        </button>
+                                                    </Badge>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                    <UserPicker id="restrict-users" actionLabel="Add" searchFn={lifetimeAdminApi.searchUsers}
+                                        excludeIds={currentPromo?.allowed_users.map((u) => u.id)}
+                                        onSelect={(u) => setCurrentPromo({ ...currentPromo, allowed_users: [...currentPromo.allowed_users, { id: u.id, name: u.name, email: u.email }] })} />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-4 items-start gap-4">
+                                <Label className="text-right pt-1">Restrict to roles</Label>
+                                <div className="col-span-3 space-y-1" role="group" aria-label="Restrict to roles">
+                                    <p className="text-xs text-muted-foreground">Leave all unticked to allow every role.</p>
+                                    {PROMO_ROLES.map((role) => (
+                                        <label key={role} className="flex items-center gap-2 text-sm">
+                                            <input type="checkbox" checked={currentPromo?.allowed_roles.includes(role)} onChange={(e) => toggleRole(role, e.target.checked)} />
+                                            {roleLabel(role)}
                                         </label>
                                     ))}
                                 </div>

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/accordion";
 import { Crown, Loader2, AlertCircle, RefreshCw, ShieldCheck, RefreshCcw, CreditCard, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { isFreeSubscription } from "@/lib/subscriptionApi";
+import { isFreeSubscription, isLifetimeSubscription } from "@/lib/subscriptionApi";
 import { toast } from "sonner";
 
 const FAQ = [
@@ -134,6 +134,7 @@ export default function SubscriptionPage() {
   const currentPlanTier = subscription?.status === 'active' ? subscription.plan_type : 'Free';
   const isCurrentActive = subscription?.status === 'active';
   const onFree = isFreeSubscription(subscription);
+  const onLifetime = isLifetimeSubscription(subscription);
   const popularIndex = (() => {
     const byName = plans.findIndex((p) => /premium/i.test(p.name));
     if (byName >= 0) return byName;
@@ -166,7 +167,7 @@ export default function SubscriptionPage() {
             <p className="mt-4 text-sm text-muted-foreground">
               You are on the{' '}
               <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
-                {onFree ? 'Free' : (subscription?.plan_type || 'Free')} plan
+                {onFree ? 'Free' : (subscription?.plan_type || 'Free')} plan{onLifetime ? ' (Lifetime)' : ''}
               </span>
             </p>
           ) : (
@@ -190,6 +191,7 @@ export default function SubscriptionPage() {
           </div>
         )}
 
+        {!onLifetime && (<>
         {/* Billing cycle: selected = filled primary with white text; the other keeps visible text and an outline */}
         <div className="mt-8 flex justify-center">
           <div role="group" aria-label="Billing cycle" className="inline-flex items-center gap-1 rounded-full border-2 border-primary/30 bg-card p-1 shadow-sm">
@@ -254,6 +256,7 @@ export default function SubscriptionPage() {
             );
           })}
         </section>
+        </>)}
 
         {/* Reassurance */}
         <ul className="mx-auto mt-10 grid max-w-3xl gap-3 text-sm text-muted-foreground sm:grid-cols-3">

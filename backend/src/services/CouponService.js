@@ -45,6 +45,29 @@ function applicablePlanIds(coupon) {
     return raw.map(String);
 }
 
+/** A JSON column as an array of strings ([] when NULL, empty or unparseable). */
+function jsonList(v) {
+    if (typeof v === 'string') {
+        try { v = JSON.parse(v); } catch (e) { return []; }
+    }
+    return Array.isArray(v) ? v.map(String) : [];
+}
+
+/**
+ * allowed_user_ids / allowed_roles: both empty = everyone; otherwise the caller must
+ * match a listed user id OR hold a listed role (app_role, falling back to role).
+ */
+async function notForUser(coupon, userId, transaction) {
+    const ids = jsonList(coupon.allowed_user_ids);
+    const roles = jsonList(coupon.allowed_roles);
+    if (!ids.length && !roles.length) return false;
+    if (!userId) return true;
+    if (ids.includes(String(userId))) return false;
+    if (!roles.length) return true;
+    const user = await db.User.findByPk(userId, { attributes: ['id', 'app_role', 'role'], transaction });
+    return !(user && roles.includes(String(user.app_role || user.role)));
+}
+
 class CouponService {
     /**
      * Validates a code for one purchase and prices it.
@@ -70,6 +93,8 @@ class CouponService {
         if (!coupon || !coupon.is_active || (coupon.expires_at && new Date() > new Date(coupon.expires_at))) {
             throw new CouponError(INVALID_MESSAGE, 'invalid');
         }
+
+        if (await notForUser(coupon, userId)) throw new CouponError(INVALID_MESSAGE, 'invalid');
 
         // 2. Global usage limit
         if (coupon.max_uses && Number(coupon.uses_count || 0) >= Number(coupon.max_uses)) {
@@ -151,12 +176,13 @@ class CouponService {
      * as { reason, message } or null. The caller has already been paid, so a
      * problem is recorded rather than refused (see SubscriptionCheckoutService).
      */
-    static async redemptionProblem(coupon, userId, paymentId) {
+    static async redemptionProblem(coupon, userId, paymentId, transaction) {
         if (!coupon) return { reason: 'missing', message: 'promo code no longer exists' };
         if (!coupon.is_active) return { reason: 'inactive', message: 'promo code was deactivated before payment' };
         if (coupon.expires_at && new Date() > new Date(coupon.expires_at)) {
             return { reason: 'expired', message: 'promo code expired before payment' };
         }
+        if (await notForUser(coupon, userId, transaction)) return { reason: 'restricted', message: 'user is outside the code\'s allowed users / roles' };
         if (coupon.max_uses && Number(coupon.uses_count || 0) >= Number(coupon.max_uses)) {
             return { reason: 'exhausted', message: `usage limit ${coupon.max_uses} already reached (${coupon.uses_count} redeemed)` };
         }
@@ -182,4 +208,8 @@ class CouponService {
 
 CouponService.CouponError = CouponError;
 CouponService.MIN_PAYABLE_PAISE = MIN_PAYABLE_PAISE;
+CouponService.jsonList = jsonList;
+// A lifetime code must be capped in total (max_uses) or limited to named users; once-per-user
+// alone would hand every throwaway account a paid plan for good.
+CouponService.lifetimeCodeIsCapped = (code) => Number(code.max_uses) > 0 || jsonList(code.allowed_user_ids).length > 0;
 module.exports = CouponService;

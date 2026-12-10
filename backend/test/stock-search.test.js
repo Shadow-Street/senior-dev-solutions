@@ -48,9 +48,10 @@ test('valid queries pass through (and /search no longer searches for "undefined"
   const dbSearch = mock.method(db.Stock, 'findAll', async () => [{ symbol: 'TCS.NS' }]);
   let res = await request(app).get('/api/stocks/search').query({ q: 'M&M' });
   assert.equal(res.status, 200);
-  const pattern = require('node:util').inspect(dbSearch.mock.calls[0].arguments[0].where, { depth: 8 });
-  assert.ok(pattern.includes('%M&M%'));
-  assert.ok(!pattern.includes('undefined'));
+  // /search reads the stock master: first a symbol-prefix pass (M&M%), and every query keeps the text intact.
+  const patterns = dbSearch.mock.calls.map((c) => require('node:util').inspect(c.arguments[0].where, { depth: 8 }));
+  assert.ok(patterns[0].includes("'M&M%'"), patterns[0]);
+  assert.ok(patterns.every((p) => !p.includes('undefined')));
 
   const live = mock.method(FinDataService, 'searchStocks', async (q) => [{ symbol: q }]);
   res = await request(app).get('/api/stocks/search-live').query({ q: 'tata consultancy' });

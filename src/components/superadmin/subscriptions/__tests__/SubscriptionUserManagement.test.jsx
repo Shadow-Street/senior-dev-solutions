@@ -16,6 +16,7 @@ describe('subscription list labels', () => {
     expect(endDateLabel(item())).toBe('Never (free plan)')
     expect(endDateLabel(item({ price: 199 }))).toBe('No end date')
     expect(endDateLabel(item({ end_date: '2026-12-09T00:00:00.000Z' }))).toMatch(/2026/)
+    expect(endDateLabel(item({ is_lifetime: true, end_date: '9999-12-31T00:00:00.000Z' }))).toBe('Never expires')
   })
 
   it('prints the real price for the billing cycle', () => {
@@ -23,6 +24,7 @@ describe('subscription list labels', () => {
     expect(priceLabel(item({ price: 199 }))).toBe('₹199/mo')
     expect(priceLabel(item({ price: 1999, billing_cycle: 'annually' }))).toBe('₹1,999/yr')
     expect(priceLabel(item({ price: null }))).toBe('—')
+    expect(priceLabel(item({ price: 592, is_lifetime: true }))).toBe('Free (lifetime)')
   })
 })
 
@@ -47,5 +49,18 @@ describe('SubscriptionUserManagement', () => {
     vi.spyOn(apiClient, 'get').mockRejectedValue({ response: { data: { error: 'Could not load subscriptions' } } })
     render(<SubscriptionUserManagement permissions={{}} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load subscriptions')
+  })
+})
+
+describe('SubscriptionUserManagement lifetime', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('badges lifetime holders and shows "Never expires"', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { items: [item({ id: 's3', plan_name: 'VIP', price: 999, is_lifetime: true, end_date: '9999-12-31T00:00:00.000Z' })], total: 1, counts: {} },
+    })
+    render(<SubscriptionUserManagement permissions={{ canEdit: true }} />)
+    expect(await screen.findByText('LIFETIME')).toBeInTheDocument()
+    expect(screen.getByText('Never expires')).toBeInTheDocument()
   })
 })

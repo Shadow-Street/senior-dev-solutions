@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import PropTypes from "prop-types";
 import { Card, CardContent } from "@/components/ui/card";
-import { Activity, AlertCircle, Loader2, MoreHorizontal } from "lucide-react";
+import { Activity, AlertCircle, Info, Loader2, MoreHorizontal } from "lucide-react";
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { stockAPI } from "@/components/stocks/LiveStockAPI";
+import {
+  Tooltip as HintTooltip,
+  TooltipContent as HintContent,
+  TooltipProvider as HintProvider,
+  TooltipTrigger as HintTrigger,
+} from "@/components/ui/tooltip";
 
 const EXCHANGES = ["NSE", "BSE"];
 
@@ -51,7 +61,15 @@ function Sparkline({ positive }) {
   );
 }
 
-export default function MarketOverviewPanel({ indices = [], error = null }) {
+export default function MarketOverviewPanel({ indices = [], error = null, meta = null, mostActive = null }) {
+  // End-of-day fallback (IndianAPI, meta.delayed): no index quotes or intraday candles, so the
+  // panel shows the latest stored most-active stocks of the selected exchange instead.
+  const endOfDay = Boolean(meta?.delayed) && indices.length === 0;
+  const asOf = meta?.snapshot_at
+    ? new Date(meta.snapshot_at).toLocaleString("en-IN", {
+        day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+      })
+    : null;
   const [exchange, setExchange] = useState("NSE");
   const [rangeKey, setRangeKey] = useState("1D");
   const [series, setSeries] = useState([]);
@@ -59,6 +77,26 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
   const [chartError, setChartError] = useState(null);
 
   const range = useMemo(() => RANGES.find(r => r.key === rangeKey) || RANGES[0], [rangeKey]);
+
+  const eodList = useMemo(
+    () => (mostActive?.[exchange] || []).filter((q) => q && q.symbol && Number(q.current_price) > 0),
+    [mostActive, exchange],
+  );
+  const eodTiles = useMemo(() => {
+    if (!eodList.length) return [];
+    const pct = (q) => Number(q.change_percent) || 0;
+    const pick = (better) => eodList.reduce((a, b) => (better(b, a) ? b : a));
+    return [
+      { label: "Most traded", q: pick((b, a) => (Number(b.volume) || 0) > (Number(a.volume) || 0)) },
+      { label: "Top gainer", q: pick((b, a) => pct(b) > pct(a)) },
+      { label: "Top loser", q: pick((b, a) => pct(b) < pct(a)) },
+    ];
+  }, [eodList]);
+  const eodBars = eodList.slice(0, 8).map((q) => ({
+    name: String(q.symbol).replace(/\.(NS|BO)$/, ""),
+    value: Number(q.change_percent) || 0,
+    price: Number(q.current_price),
+  }));
 
   // The chart tracks the first index tile; falls back to a broad-market proxy.
   const chartSymbol = indices[0]?.symbol || "SPY";
@@ -88,7 +126,7 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
     }
   }, [chartSymbol, range.resolution, range.key, range.seconds]);
 
-  useEffect(() => { loadCandles(); }, [loadCandles]);
+  useEffect(() => { if (!endOfDay) loadCandles(); }, [loadCandles, endOfDay]);
 
   return (
     <Card className="h-full overflow-hidden border border-border bg-card shadow-sm">
@@ -99,7 +137,25 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
               <Activity className="h-4 w-4 text-premium" />
             </span>
             Market Overview
-            {status === "loading" && (
+            {endOfDay && (
+              <HintProvider delayDuration={100}>
+                <HintTooltip>
+                  <HintTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Prices as of ${asOf || "the last market close"}`}
+                      className="rounded-full text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Info className="h-4 w-4" />
+                    </button>
+                  </HintTrigger>
+                  <HintContent side="bottom" className="max-w-xs">
+                    Prices as of {asOf || "the last market close"} IST (end of day). Live prices and index charts appear when the live market feed is connected.
+                  </HintContent>
+                </HintTooltip>
+              </HintProvider>
+            )}
+            {!endOfDay && status === "loading" && (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
             )}
           </h2>
@@ -123,7 +179,7 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
               ))}
             </div>
 
-            <div className="flex items-center gap-1 rounded-full border border-border bg-card p-0.5 shadow-sm">
+            {!endOfDay && <div className="flex items-center gap-1 rounded-full border border-border bg-card p-0.5 shadow-sm">
               {RANGES.map((r) => (
                 <button
                   key={r.key}
@@ -139,7 +195,7 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
                   {r.key}
                 </button>
               ))}
-            </div>
+            </div>}
 
             <button
               type="button"
@@ -154,13 +210,66 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
         <div className="grid gap-4 lg:grid-cols-[1fr_15rem]">
           {/* Chart */}
           <div className="h-[230px] min-w-0">
-            {status === "loading" && (
+            {endOfDay && eodBars.length === 0 && (
+              <div className="flex h-full items-center justify-center rounded-lg border border-divider bg-card px-4 text-center">
+                <p className="text-sm text-muted-foreground">No {exchange} data yet.</p>
+              </div>
+            )}
+
+            {endOfDay && eodBars.length > 0 && (
+              <figure className="flex h-full flex-col" aria-label={`${exchange} most active stocks, change on the day`}>
+                <figcaption className="mb-1 text-xs font-medium text-subtle">{exchange} most active · % change</figcaption>
+                <div className="min-h-0 flex-1">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={eodBars} layout="vertical" margin={{ top: 0, right: 12, bottom: 0, left: 0 }}>
+                      <CartesianGrid stroke="hsl(var(--chart-grid))" strokeDasharray="3 3" horizontal={false} />
+                      <XAxis
+                        type="number"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                        tickFormatter={(v) => `${v}%`}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={92}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fill: "hsl(var(--foreground))" }}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "hsl(var(--premium-muted))", opacity: 0.4 }}
+                        contentStyle={{
+                          background: "hsl(var(--popover))",
+                          border: "1px solid hsl(var(--border))",
+                          borderRadius: "0.6rem",
+                          fontSize: "12px",
+                          color: "hsl(var(--foreground))",
+                        }}
+                        formatter={(v, _n, item) => [
+                          `${Number(v).toFixed(2)}% · ₹${Number(item?.payload?.price || 0).toLocaleString("en-IN")}`,
+                          "Change",
+                        ]}
+                      />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={14}>
+                        {eodBars.map((b) => (
+                          <Cell key={b.name} fill={b.value >= 0 ? "hsl(var(--buy))" : "hsl(var(--sell))"} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </figure>
+            )}
+
+            {!endOfDay && status === "loading" && (
               <div className="flex h-full items-center justify-center rounded-lg border border-divider bg-card">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             )}
 
-            {status === "error" && (
+            {!endOfDay && status === "error" && (
               <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg border border-divider bg-card px-4 text-center">
                 <AlertCircle className="h-5 w-5 text-sell-muted-foreground" />
                 <p className="text-sm text-sell-muted-foreground">{chartError}</p>
@@ -174,7 +283,7 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
               </div>
             )}
 
-            {status === "empty" && (
+            {!endOfDay && status === "empty" && (
               <div className="flex h-full items-center justify-center rounded-lg border border-divider bg-card px-4 text-center">
                 <p className="text-sm text-muted-foreground">
                   No chart data for {chartSymbol} over {rangeKey}.
@@ -182,7 +291,7 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
               </div>
             )}
 
-            {status === "ready" && (
+            {!endOfDay && status === "ready" && (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={series} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
                   <defs>
@@ -242,6 +351,29 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
+            ) : endOfDay ? (
+              eodTiles.length === 0 ? (
+                <p className="p-3 text-xs text-muted-foreground">No {exchange} data yet.</p>
+              ) : (
+                eodTiles.map(({ label, q }) => {
+                  const pct = Number(q.change_percent) || 0;
+                  const positive = pct >= 0;
+                  return (
+                    <div key={label} className="flex flex-1 flex-col justify-center px-3.5 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-subtle">{label}</p>
+                      <p className="truncate text-sm font-semibold text-foreground" title={q.name}>{q.symbol}</p>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          ₹{Number(q.current_price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className={`text-xs font-semibold tabular-nums ${positive ? "text-positive" : "text-sell-muted-foreground"}`}>
+                          {positive ? "▲ +" : "▼ "}{pct.toFixed(2)}%
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )
             ) : indices.length === 0 ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="flex-1 p-3">
@@ -289,3 +421,10 @@ export default function MarketOverviewPanel({ indices = [], error = null }) {
     </Card>
   );
 }
+
+MarketOverviewPanel.propTypes = {
+  indices: PropTypes.arrayOf(PropTypes.object),
+  error: PropTypes.string,
+  meta: PropTypes.shape({ delayed: PropTypes.bool, snapshot_at: PropTypes.string }),
+  mostActive: PropTypes.shape({ NSE: PropTypes.arrayOf(PropTypes.object), BSE: PropTypes.arrayOf(PropTypes.object) }),
+};

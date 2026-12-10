@@ -103,6 +103,8 @@ export default function Dashboard() {
         gainers: market.gainers || [],
         losers: market.losers || [],
         indices: market.indices || [],
+        marketMeta: market.meta || null,
+        mostActive: { NSE: market.most_active || [], BSE: market.most_active_bse || [] },
         polls: Array.isArray(polls) ? polls : [],
         recommendations: Array.isArray(recommendations) ? recommendations : [],
       });
@@ -244,7 +246,7 @@ export default function Dashboard() {
         </div>
 
         {/* ---------- Market overview + sponsored ---------- */}
-        <MarketSponsoredRow indices={stats.indices} error={marketError} />
+        <MarketSponsoredRow indices={stats.indices} meta={stats.marketMeta} mostActive={stats.mostActive} error={marketError} />
 
         {/* ---------- Movers + community poll ---------- */}
         <div className="grid gap-4 sm:gap-5 xl:grid-cols-3">

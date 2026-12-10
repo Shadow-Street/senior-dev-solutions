@@ -10,6 +10,8 @@ import { invalidatePlatformSettingsCache } from '@/components/hooks/usePlatformS
 import ManageApiCredentials from './settings/ManageApiCredentials';
 import ManagePaymentGateway from './settings/ManagePaymentGateway';
 import ManageMarketData from './settings/ManageMarketData';
+import ManageStockMaster from './settings/ManageStockMaster';
+import ManageIndianApi from './settings/ManageIndianApi';
 import ManageLocalization from './settings/ManageLocalization';
 import ManageSite from './settings/ManageSite';
 import ManageMonetization from './settings/ManageMonetization';
@@ -37,6 +39,8 @@ const CATEGORIES = [
   { id: 'notifications', name: 'Notifications', component: ManageNotifications, icon: BellRing, managed: true },
   { id: 'api', name: 'API Credentials', component: ManageApiCredentials, icon: KeyRound },
   { id: 'market-data', name: 'Market Data (Dhan)', component: ManageMarketData, icon: Activity },
+  { id: 'market-data-indianapi', name: 'Market Data (IndianAPI)', component: ManageIndianApi, icon: Activity },
+  { id: 'stock-master', name: 'Stock Master', component: ManageStockMaster, icon: BarChartHorizontal },
   { id: 'payments', name: 'Payment Gateway', component: ManagePaymentGateway, icon: CreditCard },
   { id: 'monetization', name: 'Monetization Settings', component: ManageMonetization, icon: DollarSign, managed: true },
   { id: 'roles', name: 'Role Management', component: ManageRoles, icon: Shield },

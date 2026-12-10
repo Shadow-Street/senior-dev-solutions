@@ -26,6 +26,18 @@ function matches(row, where = {}) {
           if (s === Op.gt) return val > arg;
           if (s === Op.lt) return val < arg;
           if (s === Op.notIn) return !arg.includes(val);
+          if (s === Op.not) return val !== arg;
+          if (s === Op.like) { // % and _ wildcards, backslash escapes
+            let re = '';
+            const pat = String(arg);
+            for (let i = 0; i < pat.length; i++) {
+              let c = pat[i];
+              if (c === '\\' && i + 1 < pat.length) c = pat[++i];
+              else if (c === '%') { re += '.*'; continue; } else if (c === '_') { re += '.'; continue; }
+              re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            }
+            return typeof val === 'string' && new RegExp(`^${re}$`, 'i').test(val);
+          }
           throw new Error(`fakeModels: unsupported operator ${String(s)}`);
         });
       }

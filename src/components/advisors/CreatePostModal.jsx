@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Globe, Lock, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/lib/withdrawalsApi';
+import StockPicker from '@/components/stocks/StockPicker';
 import { useMyPlans, useMyUsage } from './useAdvisorData';
 import { allowanceFor, exhaustedMessage, countsAgainstLimit, reachedPlanIds } from './usageHelpers';
 
@@ -15,6 +16,7 @@ const BLANK = {
   title: '',
   content: '',
   stock_symbol: '',
+  stock_name: '', // display only; the post stores the symbol
   recommendation_type: 'none',
   target_price: '',
   stop_loss: '',
@@ -209,7 +211,7 @@ export default function CreatePostModal({ open, onClose, onSubmit, editingPost }
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label htmlFor="stock_symbol">Stock symbol</Label>
-              <Input id="stock_symbol" value={form.stock_symbol} maxLength={32} onChange={(e) => set({ stock_symbol: e.target.value.toUpperCase() })} placeholder="e.g. RELIANCE" />
+              <StockPicker id="stock_symbol" value={form.stock_symbol} name={form.stock_name} onChange={({ symbol, name }) => set({ stock_symbol: symbol, stock_name: name })} />
             </div>
             <div>
               <Label htmlFor="recommendation_type">Call</Label>

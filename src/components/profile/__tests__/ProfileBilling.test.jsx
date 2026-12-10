@@ -82,3 +82,19 @@ describe('Profile > Subscription: features card (the toLocaleString crash)', () 
     expect(() => renderIn(<ProfileSubscriptionSection subscription={{ id: 's', status: 'active' }} />)).not.toThrow()
   })
 })
+
+describe('Profile > Subscription: lifetime plan', () => {
+  it('shows a Lifetime badge and "Never expires", and no Change plan button', async () => {
+    subscriptionApi.billing.mockResolvedValue({
+      subscription: { id: 's', plan_name: 'VIP', status: 'active', is_free: false, is_lifetime: true, billing_cycle: 'monthly', start_date: '2026-12-01T00:00:00Z', end_date: '9999-12-31T00:00:00Z', renews: false, list_price_monthly: 999 },
+      last_payment: null,
+    })
+    apiClient.get.mockResolvedValue({ data: [] })
+    const { container } = renderIn(<ProfileBillingSection />)
+    expect(await screen.findAllByText('Lifetime')).toHaveLength(2) // badge + billing cycle (not "monthly")
+    expect(screen.getByText(/Never expires/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Change plan|Upgrade plan/ })).toBeNull()
+    expect(container.textContent).not.toMatch(/9999|days left|Renews|Expires/)
+    expect(container.textContent).not.toMatch(/monthly/i)
+  })
+})

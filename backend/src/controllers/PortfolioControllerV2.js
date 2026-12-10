@@ -1,5 +1,6 @@
 const db = require("../models");
 const { FinDataService } = require("../services/FinDataService");
+const { StockMaster } = require("../services/StockMasterService");
 
 exports.getPortfolio = async (req, res) => {
     try {
@@ -36,6 +37,7 @@ exports.getPortfolio = async (req, res) => {
 
         const liveDataMap = await FinDataService.getBulkQuotes(symbols);
         console.log(`[Portfolio] Prices received:`, JSON.stringify(liveDataMap));
+        const masterNames = await StockMaster.names(symbols.filter((s) => !(liveDataMap[s] && liveDataMap[s].name)));
 
         // Enrich holdings and calculate totals
         let totalValue = 0;
@@ -62,7 +64,7 @@ exports.getPortfolio = async (req, res) => {
                 current_value: currentValue,
                 profit_loss: pnl,
                 profit_loss_percent: pnlPercent,
-                name: liveData.name || holding.stock_symbol,
+                name: liveData.name || masterNames.get(String(holding.stock_symbol).toUpperCase()) || holding.stock_symbol,
                 change_percent: liveData.change_percent
             };
         });
@@ -89,10 +91,27 @@ exports.getPortfolio = async (req, res) => {
 exports.addToPortfolio = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { symbol, quantity, price } = req.body;
+        const { quantity, price } = req.body || {};
+        const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
 
         if (!symbol || !quantity || !price) {
             return res.status(400).json({ error: "Symbol, quantity, and price are required" });
+        }
+        if (!/^[A-Z0-9&._:-]{1,32}$/.test(symbol)) {
+            return res.status(400).json({ error: "That is not a valid stock symbol" });
+        }
+        const qty = Number(quantity);
+        const unit = Number(price);
+        if (!Number.isFinite(qty) || qty <= 0 || qty > 1e9 || !Number.isFinite(unit) || unit <= 0 || unit > 1e9) {
+            return res.status(400).json({ error: "Quantity and price must be positive numbers" });
+        }
+        // NSE/BSE symbols must be a listed, active stock in the stock master.
+        const listed = await StockMaster.checkTradable(symbol);
+        if (!listed.ok) {
+            return res.status(400).json({
+                error: listed.reason === 'INACTIVE_STOCK' ? "That stock is no longer listed" : "We could not find that stock",
+                code: listed.reason,
+            });
         }
 
         let portfolio = await db.Portfolio.findOne({ where: { user_id: userId } });
@@ -108,8 +127,8 @@ exports.addToPortfolio = async (req, res) => {
             // Average up/down
             const oldQty = parseFloat(holding.quantity);
             const oldAvg = parseFloat(holding.avg_buy_price);
-            const newQty = parseFloat(quantity);
-            const newPrice = parseFloat(price);
+            const newQty = qty;
+            const newPrice = unit;
 
             const totalCost = (oldQty * oldAvg) + (newQty * newPrice);
             const totalQty = oldQty + newQty;
@@ -124,10 +143,10 @@ exports.addToPortfolio = async (req, res) => {
             await db.PortfolioHolding.create({
                 portfolio_id: portfolio.id,
                 stock_symbol: symbol,
-                quantity: quantity,
-                avg_buy_price: price,
-                cost_basis: quantity * price,
-                current_value: quantity * price, // Initial guess
+                quantity: qty,
+                avg_buy_price: unit,
+                cost_basis: qty * unit,
+                current_value: qty * unit, // Initial guess
                 profit_loss: 0
             });
         }

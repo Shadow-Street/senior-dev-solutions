@@ -11,18 +11,21 @@
  *                   idempotently per payment id
  */
 const crypto = require('crypto');
+const { Op } = require('sequelize');
 const db = require('../models');
 const CouponService = require('./CouponService');
 const SubscriptionService = require('./SubscriptionService');
+const FinanceAudit = require('./FinanceAudit');
 
 const { CouponError, MIN_PAYABLE_PAISE } = CouponService;
 
 /** A failure whose message and status are safe to return to the caller. */
 class CheckoutError extends Error {
-    constructor(message, status = 400) {
+    constructor(message, status = 400, code = null) {
         super(message);
         this.name = 'CheckoutError';
         this.status = status;
+        this.code = code;
     }
 }
 
@@ -73,6 +76,14 @@ async function quoteOrder({ userId, planId, cycle, couponCode }) {
         }
     }
 
+    // A lifetime member already has the best a platform plan can give; paying again would only
+    // replace it with a 30/365-day row. Advisor plans are separate and stay purchasable.
+    if (kind === 'platform' && await db.Subscription.findOne({
+        where: { ...SubscriptionService.platformWhere(userId), status: 'active', is_lifetime: true },
+    })) {
+        throw new CheckoutError('You already have a lifetime plan', 409, 'LIFETIME_ACTIVE');
+    }
+
     const basePrice = planPrice(plan, billingCycle);
     if (!(basePrice > 0)) throw new CheckoutError('This plan is free and does not need a payment');
 
@@ -117,6 +128,10 @@ async function quoteOrder({ userId, planId, cycle, couponCode }) {
         const limited = Number(coupon.max_uses) > 0
             || coupon.one_time_per_user === true || Number(coupon.one_time_per_user) === 1;
         if (!limited) throw new CouponError('This promo code is not valid', 'free_without_limit');
+        // Lifetime codes saved before the cap rule existed are held to it here too.
+        if (coupon.grants_lifetime && !CouponService.lifetimeCodeIsCapped(coupon)) {
+            throw new CouponError('This promo code is not valid', 'free_without_limit');
+        }
     }
     if (!isFree && amountInPaise < MIN_PAYABLE_PAISE) throw new CheckoutError('This plan cannot be purchased for that amount');
 
@@ -132,6 +147,7 @@ function describeQuote(q) {
     return {
         isValid: true,
         isFree: Boolean(q.isFree),
+        grants_lifetime: Boolean(q.isFree && q.coupon && q.coupon.grants_lifetime),
         code: q.coupon ? q.coupon.code : null,
         planId: q.plan.id,
         cycle: q.cycle,
@@ -236,9 +252,37 @@ async function fulfilPaymentOnce({ order, paymentId, userId }) {
             if (coupon) await CouponService.incrementUsage(coupon.id, { transaction });
         }
 
+        // A lifetime plan can land after the order was quoted (admin grant, lifetime code in
+        // another tab). Lock the customer (after the promo row, as on the free path) and look.
+        let lifetimeRow = null;
+        if (kind === 'platform') {
+            await db.User.findOne({
+                where: { id: userId }, attributes: ['id'], transaction,
+                lock: transaction.LOCK ? transaction.LOCK.UPDATE : undefined,
+            });
+            lifetimeRow = await db.Subscription.findOne({
+                where: { ...SubscriptionService.platformWhere(userId), status: 'active', is_lifetime: true },
+                transaction,
+                lock: transaction.LOCK ? transaction.LOCK.UPDATE : undefined,
+            });
+        }
+
         let subscription;
         let isNew = true;
-        if (kind === 'advisor') {
+        if (lifetimeRow) {
+            // The money is captured, but replacing a lifetime plan with a 30/365-day one would
+            // take away what the customer already has. Keep it, record the payment against it,
+            // and flag it for a refund by staff.
+            subscription = lifetimeRow;
+            await db.AuditLog.create({
+                user_id: userId,
+                action: 'payment_after_lifetime',
+                entity_type: 'subscription',
+                entity_id: lifetimeRow.id,
+                description: `Payment ${paymentId} for ${plan.name} arrived after a lifetime plan was granted; refund required`,
+                new_data: { refund_required: true, payment_id: paymentId, order_id: order.id, plan_id: plan.id, amount },
+            }, { transaction });
+        } else if (kind === 'advisor') {
             const out = await SubscriptionService.activateAdvisorSubscription(userId, plan, { transaction });
             subscription = out.subscription;
             isNew = out.isNew;
@@ -307,6 +351,7 @@ const REDEMPTION_MESSAGES = {
     missing: 'This promo code is not valid',
     inactive: 'This promo code is not valid',
     expired: 'This promo code is not valid',
+    restricted: 'This promo code is not valid', // same as unknown: do not reveal the code exists
     exhausted: 'This promo code has reached its usage limit',
     already_used: 'You have already used this promo code',
 };
@@ -362,6 +407,22 @@ async function activateFreeOnce({ quote, userId }) {
             lock: transaction.LOCK ? transaction.LOCK.UPDATE : undefined,
         });
 
+        // A lifetime plan (any plan) may have landed since the quote; checked under the user lock.
+        if (await db.Subscription.findOne({
+            where: { ...SubscriptionService.platformWhere(userId), status: 'active', is_lifetime: true },
+            transaction,
+        })) {
+            throw new CheckoutError('You already have a lifetime plan', 409, 'LIFETIME_ACTIVE');
+        }
+
+        // Replacing a row that Razorpay autopay still bills would leave the card being charged
+        // (and the charged webhook would revive the old row). Autopay must be stopped first.
+        const billed = await db.Subscription.findOne({
+            where: { ...SubscriptionService.platformWhere(userId), status: 'active', auto_renew: true, razorpay_subscription_id: { [Op.ne]: null } },
+            transaction,
+        });
+        if (billed) throw new CheckoutError('Turn off autopay on your current plan before using this code', 409, 'AUTOPAY_ACTIVE');
+
         // Already on this plan? Nothing to give; do not burn a use on it.
         const now = new Date();
         const current = await db.Subscription.findAll({
@@ -370,7 +431,9 @@ async function activateFreeOnce({ quote, userId }) {
             lock: transaction.LOCK ? transaction.LOCK.UPDATE : undefined,
         });
         const live = current.find((s) => s.end_date && new Date(s.end_date) > now);
-        if (live) {
+        const lifetime = Boolean(coupon.grants_lifetime);
+        // A lifetime code may upgrade the same plan the user already pays for.
+        if (live && !(lifetime && !SubscriptionService.isLifetime(live))) {
             // The same code redeemed moments ago for this very plan is a repeat of that request
             // (a double click that arrived after the first finished): report it as done.
             const recent = await db.SubscriptionTransaction.findOne({
@@ -383,13 +446,15 @@ async function activateFreeOnce({ quote, userId }) {
             throw new CheckoutError('You are already on this plan', 409);
         }
 
-        const problem = await CouponService.redemptionProblem(locked, userId, reference);
+        const problem = await CouponService.redemptionProblem(locked, userId, reference, transaction);
         if (problem) {
             throw new CouponError(REDEMPTION_MESSAGES[problem.reason] || 'This promo code is not valid', problem.reason);
         }
 
 
-        const subscription = await SubscriptionService.activateSubscription(userId, plan.id, cycle, { transaction });
+        // The code row is the locked one: its flag, not the quote's earlier read, decides.
+        const lifetimeOpt = locked.grants_lifetime ? { source: 'coupon', grantedBy: null } : undefined;
+        const subscription = await SubscriptionService.activateSubscription(userId, plan.id, cycle, { transaction, lifetime: lifetimeOpt });
         await subscription.update({
             payment_method_id: 'coupon',
             last_payment_date: now,
@@ -424,6 +489,14 @@ async function activateFreeOnce({ quote, userId }) {
         }, { transaction });
 
         await CouponService.incrementUsage(coupon.id, { transaction });
+        if (lifetimeOpt) {
+            await FinanceAudit.write({
+                // No admin acted: the customer goes in `after`, not in admin_id.
+                actor: null, action: 'lifetime_coupon_redeemed', entityType: 'user_lifetime', entityId: userId,
+                after: { user_id: userId, plan_id: plan.id, plan_name: plan.name, coupon: coupon.code, subscription_id: subscription.id },
+                description: `Lifetime ${plan.name} granted by coupon ${coupon.code}`, transaction,
+            });
+        }
         return { subscription, txn };
     });
 

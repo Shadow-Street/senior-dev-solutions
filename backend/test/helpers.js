@@ -26,6 +26,7 @@ process.env.GOOGLE_CLIENT_ID = 'test-google-client';
 process.env.GEMINI_API_KEY = '';
 process.env.FINNHUB_API_KEY = '';
 process.env.MARKETAUX_API_KEY = '';
+process.env.INDIANAPI_KEY = '';
 process.env.DHAN_CLIENT_ID = '';
 process.env.DHAN_ACCESS_TOKEN = '';
 process.env.MARKET_DATA_KEY = '';

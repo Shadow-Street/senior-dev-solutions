@@ -16,7 +16,7 @@ import PropTypes from 'prop-types';
  */
 export default function ConfirmActionDialog({
   open, onClose, onConfirm, title, description, confirmLabel = 'Confirm',
-  destructive = false, requireText = null, reasonLabel = null,
+  destructive = false, requireText = null, reasonLabel = null, reasonMinLength = 0,
 }) {
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
@@ -26,7 +26,8 @@ export default function ConfirmActionDialog({
     if (open) { setTyped(''); setReason(''); setBusy(false); }
   }, [open]);
 
-  const blocked = requireText !== null && typed.trim() !== String(requireText).trim();
+  const blocked = (requireText !== null && typed.trim() !== String(requireText).trim())
+    || (reasonLabel && reason.trim().length < reasonMinLength);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -91,4 +92,5 @@ ConfirmActionDialog.propTypes = {
   destructive: PropTypes.bool,
   requireText: PropTypes.string,
   reasonLabel: PropTypes.string,
+  reasonMinLength: PropTypes.number,
 };

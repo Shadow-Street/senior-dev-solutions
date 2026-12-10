@@ -11,6 +11,9 @@
  *                      profile endpoint first; a token Dhan rejects is NOT stored
  *   POST /dhan/renew   renew the stored token now (RenewToken)
  *   POST /dhan/test    check the stored token against Dhan without changing it
+ *   GET  /indianapi    IndianAPI fallback: monthly budget used/cap, per-feed state
+ *   POST /indianapi/refresh  { feed? } super_admin only; fetch now (spends budget,
+ *                      own monthly sub-cap; each feed at most once per 10 minutes); audited
  *
  * The access token is write-only: no response, error message, log line or audit
  * row ever contains it.
@@ -21,6 +24,7 @@ const db = require('../models');
 const { authenticate, adminMiddleware } = require('../middleware/auth');
 const { dhanCredentials, CredentialError } = require('../services/DhanCredentialService');
 const { FinDataService } = require('../services/FinDataService');
+const { IndianApi, FEEDS, MANUAL_CLAIM_MS } = require('../services/IndianApiService');
 
 const router = express.Router();
 router.use(authenticate, adminMiddleware);
@@ -130,6 +134,37 @@ router.post('/dhan/test', writeLimiter, async (req, res) => {
     return res.json({ ...result, status: statusPayload() });
   } catch (err) {
     return fail(res, err, 'test');
+  }
+});
+
+router.get('/indianapi', readLimiter, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    return res.json(await IndianApi.status());
+  } catch (err) {
+    return fail(res, err, 'indianapi status');
+  }
+});
+
+router.post('/indianapi/refresh', writeLimiter, async (req, res) => {
+  // Spends the shared monthly provider quota: super admins only.
+  if ((req.user.app_role || req.user.role) !== 'super_admin') {
+    return res.status(403).json({ error: 'Super admin access required', code: 'forbidden' });
+  }
+  const feed = req.body && req.body.feed;
+  if (feed !== undefined && (typeof feed !== 'string' || !Object.hasOwn(FEEDS, feed))) {
+    return res.status(400).json({ error: 'Unknown feed', code: 'invalid_input' });
+  }
+  if (!IndianApi.enabled) {
+    return res.status(409).json({ error: 'INDIANAPI_KEY is not configured on the server', code: 'not_configured' });
+  }
+  try {
+    const results = await IndianApi.refresh(feed ? [feed] : Object.keys(FEEDS), { windowMs: MANUAL_CLAIM_MS, manual: true });
+    await audit(req, 'market_data.indianapi.refresh', { feed: feed || 'all', results });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ results, status: await IndianApi.status() });
+  } catch (err) {
+    return fail(res, err, 'indianapi refresh');
   }
 });
 

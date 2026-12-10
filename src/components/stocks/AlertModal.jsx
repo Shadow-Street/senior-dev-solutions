@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { AlertSetting, NotificationSetting, Stock } from "@/api/entities";
+import { AlertSetting, NotificationSetting } from "@/api/entities";
 import { 
   BellRing, 
   TrendingUp, 
@@ -26,10 +26,10 @@ import {
   Mail, 
   Smartphone,
   Settings,
-  Search,
   Loader2
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import StockSearch from "./StockSearch";
 import { createPageUrl } from "@/utils";
 
 export default function AlertModal({ stock: initialStock, user, isPremium, open, onClose, onSave }) {
@@ -55,15 +55,8 @@ export default function AlertModal({ stock: initialStock, user, isPremium, open,
   const [isSaving, setIsSaving] = useState(false);
   const [dbSettings, setDbSettings] = useState(null);
 
-  // Stock search state
-  const [searchTerm, setSearchTerm] = useState("");
-  const [searchedStocks, setSearchedStocks] = useState([]);
-  const [isSearching, setIsSearching] = useState(false);
-
   const resetState = () => {
     setStock(initialStock);
-    setSearchTerm("");
-    setSearchedStocks([]);
     setSettings({
         price_change_percent: 5,
         profit_target_percent: 10,
@@ -142,21 +135,8 @@ export default function AlertModal({ stock: initialStock, user, isPremium, open,
     loadSettings();
   }, [open, user, stock]);
 
-  const handleSearch = async (term) => {
-    if (term.length < 2) {
-      setSearchedStocks([]);
-      return;
-    }
-    setIsSearching(true);
-    const results = await Stock.filter({ company_name: { contains: term.toLowerCase() } }, '', 5);
-    setSearchedStocks(results);
-    setIsSearching(false);
-  };
-
   const handleSelectStock = (selected) => {
     setStock(selected);
-    setSearchTerm("");
-    setSearchedStocks([]);
   };
 
   const handleSaveWrapper = async () => {
@@ -204,7 +184,7 @@ export default function AlertModal({ stock: initialStock, user, isPremium, open,
           </DialogTitle>
           <DialogDescription>
             {stock 
-              ? `Set up personalized alerts for ${stock.company_name} to stay informed.`
+              ? `Set up personalized alerts for ${stock.name || stock.company_name} to stay informed.`
               : `Search for a stock to begin setting up personalized alerts.`}
           </DialogDescription>
         </DialogHeader>
@@ -212,30 +192,7 @@ export default function AlertModal({ stock: initialStock, user, isPremium, open,
         {!stock ? (
           <div className="py-4 space-y-4">
             <Label htmlFor="stock-search">Search for a stock</Label>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="stock-search"
-                placeholder="e.g., Reliance, TCS..."
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  handleSearch(e.target.value);
-                }}
-                className="pl-10"
-              />
-              {isSearching && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin" />}
-            </div>
-            {searchedStocks.length > 0 && (
-              <div className="border rounded-md max-h-40 overflow-y-auto">
-                {searchedStocks.map(s => (
-                  <div key={s.id} onClick={() => handleSelectStock(s)} className="p-3 hover:bg-surface-2 cursor-pointer">
-                    <p className="font-semibold">{s.symbol}</p>
-                    <p className="text-sm text-muted-foreground">{s.company_name}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <StockSearch id="stock-search" withPrices={false} placeholder="e.g., Reliance, TCS..." onStockSelect={handleSelectStock} />
           </div>
         ) : (
           <>

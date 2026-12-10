@@ -9,6 +9,7 @@ module.exports = (sequelize) => {
         primaryKey: true,
         defaultValue: DataTypes.UUIDV4,
       },
+      // Canonical app symbol: RELIANCE.NS (NSE), RELIANCE.BO (BSE), ^NSEI (index).
       symbol: {
         type: DataTypes.STRING(50),
         allowNull: false,
@@ -21,6 +22,16 @@ module.exports = (sequelize) => {
       sector: {
         type: DataTypes.STRING(100),
       },
+      // Stock master columns (migration 028, filled by StockMasterService.sync).
+      // A row with security_id is a master row; quote-only rows (e.g. US) have none.
+      base_symbol: { type: DataTypes.STRING(40) },
+      isin: { type: DataTypes.STRING(12) },
+      security_id: { type: DataTypes.STRING(20) },
+      instrument_type: { type: DataTypes.STRING(20) },
+      series: { type: DataTypes.STRING(10) },
+      industry: { type: DataTypes.STRING(100) },
+      is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      last_updated: { type: DataTypes.DATE },
       current_price: {
         type: DataTypes.DECIMAL(15, 2),
       },

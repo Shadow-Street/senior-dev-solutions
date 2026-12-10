@@ -1,5 +1,6 @@
 const { FinDataService } = require("../services/FinDataService");
 const { parseSearchQuery } = require("../utils/searchQuery");
+const { IndianApi } = require("../services/IndianApiService");
 
 /**
  * Symbol universe for the dashboard.
@@ -59,6 +60,16 @@ exports.getMarketData = async (req, res) => {
                     market_open: info.market_open,
                 },
             });
+        }
+
+        // No Dhan: the IndianAPI end-of-day NSE/BSE snapshot (meta.delayed) when one
+        // exists. A snapshot read failure falls through to the provider chain below.
+        if (IndianApi.enabled) {
+            const eod = await IndianApi.marketView().catch((e) => {
+                console.error('IndianAPI snapshot read failed:', e && e.name);
+                return null;
+            });
+            if (eod && eod.stocks.length) return res.json(eod);
         }
 
         const [watchlist, indexQuotes] = await Promise.all([

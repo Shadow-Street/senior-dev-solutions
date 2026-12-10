@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { formatDate } from '@/lib/format';
-import { isFreeSubscription } from '@/lib/subscriptionApi';
+import { isFreeSubscription, isLifetimeSubscription } from '@/lib/subscriptionApi';
 
 export default function SubscriptionInfo({ subscription }) {
   if (!subscription || isFreeSubscription(subscription)) {
@@ -38,7 +38,7 @@ export default function SubscriptionInfo({ subscription }) {
         </div>
         <div className="flex items-center gap-2 text-subtle">
           <Calendar className="w-4 h-4" />
-          <span>{subscription.auto_renew ? 'Renews on' : 'Expires on'} {formatDate(subscription.end_date)}</span>
+          <span>{isLifetimeSubscription(subscription) ? 'Lifetime access, never expires' : `${subscription.auto_renew ? 'Renews on' : 'Expires on'} ${formatDate(subscription.end_date)}`}</span>
         </div>
         <Link to={createPageUrl("Subscription")}>
           <Button variant="outline">Manage Subscription</Button>

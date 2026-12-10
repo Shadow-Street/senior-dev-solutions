@@ -111,7 +111,7 @@ class PaymentController {
 
         } catch (error) {
             if (error instanceof Checkout.CheckoutError) {
-                return res.status(error.status).json({ error: error.message });
+                return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
             }
             if (error instanceof Checkout.CouponError) {
                 return res.status(400).json({ error: error.message, reason: error.reason });
@@ -335,7 +335,7 @@ class PaymentController {
                 // that hold across processes; the lookup covers databases without it.
                 const seen = subscription && await db.SubscriptionTransaction.findOne({ where: { transaction_id: paymentId } });
 
-                if (subscription && !seen) {
+                if (subscription && !SubscriptionService.isLifetime(subscription) && !seen) {
                     // Extend subscription
                     const addDays = subscription.billing_cycle === 'annually' ? 365 : 30;
                     const newEndDate = new Date(subscription.end_date);
@@ -395,7 +395,7 @@ class PaymentController {
                 const subscription = await db.Subscription.findOne({
                     where: { razorpay_subscription_id: rzpSubscriptionId }
                 });
-                if (subscription && subscription.status !== 'cancelled') {
+                if (subscription && !SubscriptionService.isLifetime(subscription) && subscription.status !== 'cancelled') {
                     await subscription.update({
                         status: 'cancelled',
                         auto_renew: false,

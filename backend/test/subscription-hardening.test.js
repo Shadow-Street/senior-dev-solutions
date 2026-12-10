@@ -271,6 +271,8 @@ describe('admin subscription analytics count paying customers only', () => {
         row({ status: 'active', SubscriptionPlan: free }),
         row({ status: 'cancelled', SubscriptionPlan: free }), // the Free row an upgrade cancels
         row({ status: 'active', SubscriptionPlan: nullPriced }),
+        row({ status: 'active', SubscriptionPlan: premium, is_lifetime: true }), // pays nothing recurring
+        row({ status: 'cancelled', SubscriptionPlan: premium, is_lifetime: 1 }), // a revoked grant is not churn
       ];
     });
     mock.method(db.FundTransaction, 'findAll', async () => []);
@@ -278,10 +280,10 @@ describe('admin subscription analytics count paying customers only', () => {
     mock.method(db.SubscriptionTransaction, 'findAll', async () => []);
   });
 
-  test('Free rows are out of subscribers, cancellations, churn and MRR; NULL prices count as 0', async () => {
+  test('Free and lifetime rows are out of subscribers, cancellations, churn and MRR; NULL prices count as 0', async () => {
     const res = await analytics();
     assert.equal(res.status, 200, JSON.stringify(res.body));
-    assert.deepEqual(res.body.subscribers, { total: 4, active: 3, cancelled: 1, churnRate: 25 });
+    assert.deepEqual(res.body.subscribers, { total: 4, active: 3, cancelled: 1, churnRate: 25, lifetime: 1 });
     // 1000 monthly + 9600/12 annual + 0 for the NULL-priced plan
     assert.equal(res.body.financials.mrr, 1800);
     assert.equal(res.body.financials.arr, 21600);

@@ -3,9 +3,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import PropTypes from "prop-types";
 import { Crown, AlertTriangle, Calendar, Clock, CheckCircle2 } from "lucide-react";
 import { differenceInDays, format } from "date-fns";
-import { isFreeSubscription } from "@/lib/subscriptionApi";
+import { isFreeSubscription, isLifetimeSubscription } from "@/lib/subscriptionApi";
 
 export default function CurrentSubscriptionCard({ subscription, onRenew, onCancel }) {
     if (!subscription) return null;
@@ -13,6 +14,28 @@ export default function CurrentSubscriptionCard({ subscription, onRenew, onCance
     // Free is a real, active plan that never expires: no renewal date, no
     // expiry bar, nothing to cancel. Showing the paid-plan layout here would
     // read as "Expired" because there is no end date.
+    if (isLifetimeSubscription(subscription)) {
+        const name = subscription.plan_type ? subscription.plan_type.charAt(0).toUpperCase() + subscription.plan_type.slice(1) : 'Premium';
+        return (
+            <Card className="mb-8 border-2 border-protocall-premium-light shadow-sm bg-card overflow-hidden">
+                <CardContent className="p-6 md:p-8 flex items-center gap-4">
+                    <div className="p-3 rounded-xl bg-premium-muted">
+                        <Crown className="w-8 h-8 text-protocall-premium-text" aria-hidden="true" />
+                    </div>
+                    <div>
+                        <h2 className="text-2xl font-bold text-foreground flex flex-wrap items-center gap-3">
+                            {name} Plan
+                            <Badge className="bg-premium-muted text-premium-muted-foreground hover:bg-premium-muted border-0 rounded-md px-2 py-0.5 text-xs font-semibold uppercase tracking-wide">
+                                Lifetime
+                            </Badge>
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-1 font-medium">Never expires. Nothing to renew, cancel or buy.</p>
+                    </div>
+                </CardContent>
+            </Card>
+        );
+    }
+
     if (isFreeSubscription(subscription)) {
         return (
             <Card className="mb-8 border-2 border-protocall-premium-light shadow-sm bg-card overflow-hidden">
@@ -184,3 +207,19 @@ export default function CurrentSubscriptionCard({ subscription, onRenew, onCance
         </Card>
     );
 }
+
+CurrentSubscriptionCard.propTypes = {
+    subscription: PropTypes.shape({
+        plan_type: PropTypes.string,
+        status: PropTypes.string,
+        start_date: PropTypes.string,
+        end_date: PropTypes.string,
+        auto_renew: PropTypes.bool,
+        amount: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+        billing_cycle: PropTypes.string,
+        is_lifetime: PropTypes.oneOfType([PropTypes.bool, PropTypes.number]),
+        SubscriptionPlan: PropTypes.object,
+    }),
+    onRenew: PropTypes.func,
+    onCancel: PropTypes.func,
+};

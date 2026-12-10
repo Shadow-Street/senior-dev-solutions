@@ -52,13 +52,18 @@ router.get('/my-billing', authMiddleware, async (req, res) => {
 const InvoiceService = require('../services/InvoiceService');
 const EmailService = require('../services/EmailService');
 
+// Lifetime plans answer 409 { code: 'LIFETIME' }; everything else keeps the old 400.
+const sendError = (res, error) => (error instanceof SubscriptionService.LifetimeError
+  ? res.status(409).json({ error: error.message, code: error.code })
+  : res.status(400).json({ error: error.message }));
+
 router.post('/autopay/enable', authMiddleware, async (req, res) => {
   try {
     const { paymentMethodId } = req.body;
     const subscription = await SubscriptionService.enableAutopay(req.user.id, paymentMethodId);
     res.json({ success: true, subscription });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -77,7 +82,7 @@ router.post('/autopay/disable', authMiddleware, async (req, res) => {
 
     res.json({ success: true, subscription });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -117,6 +122,7 @@ router.post('/cancel', authMiddleware, async (req, res) => {
     if (!subscription) {
       return res.status(404).json({ error: 'No active subscription found' });
     }
+    if (SubscriptionService.isLifetime(subscription)) throw new SubscriptionService.LifetimeError();
 
     // Platform Settings > Monetization > "Refund on subscription cancellation".
     // When it is off, cancelling stops renewal without a refund (the same path
@@ -139,7 +145,7 @@ router.post('/cancel', authMiddleware, async (req, res) => {
 
   } catch (error) {
     console.error("Cancellation Error:", error);
-    res.status(400).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -148,7 +154,7 @@ router.post('/reactivate', authMiddleware, async (req, res) => {
     const subscription = await SubscriptionService.reactivateSubscription(req.user.id);
     res.json({ success: true, subscription });
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendError(res, error);
   }
 });
 
@@ -217,7 +223,7 @@ promoRouter.post('/validate', promoLimits.ip, authMiddleware, promoLimits.user, 
     res.json(SubscriptionCheckoutService.describeQuote(quote));
   } catch (error) {
     if (error instanceof SubscriptionCheckoutService.CheckoutError) {
-      return res.status(error.status).json({ error: error.message });
+      return res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
     }
     if (error instanceof SubscriptionCheckoutService.CouponError) {
       return res.status(400).json({ error: error.message, reason: error.reason });
@@ -290,6 +296,6 @@ router.use('/plans', planRouter);
 // CRUD routes - MOVED TO BOTTOM to avoid shadowing sub-routes
 // Customers read their own rows; only staff write them. Plans are activated by
 // verified payments (POST /payments/verify), never by a client-created row.
-createCrudRoutes(router, subscriptionController, { read: [authMiddleware], write: [authMiddleware, adminMiddleware] });
+createCrudRoutes(router, subscriptionController, { read: [authMiddleware], write: [authMiddleware, adminMiddleware, SubscriptionService.stripLifetimeFields] });
 
 module.exports = router;

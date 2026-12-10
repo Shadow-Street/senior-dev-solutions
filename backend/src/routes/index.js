@@ -48,6 +48,7 @@ router.use("/permissions", require("./permission.routes"));
 // Withdrawal review is mounted first so it keeps its own, stricter handlers.
 router.use("/admin/withdrawals", require("./withdrawalAdmin.routes"));
 router.use("/admin/market-data", require("./marketDataAdmin.routes"));
+router.use("/admin/stock-master", require("./stockMasterAdmin.routes"));
 router.use("/admin", require("./admin.routes"));
 
 // Core Business

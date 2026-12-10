@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import CreatePollModal from '../../polls/CreatePollModal';
 import { Poll } from '@/api/entities';
 import { PLANS, ROOM_TYPES, apiError, normalizePlan, validateRoomForm } from './chatRoomUtils';
+import StockPicker from '@/components/stocks/StockPicker';
 import PropTypes from 'prop-types';
 
 const PREMIUM_TYPES = ['premium', 'premium_admin'];
@@ -128,11 +129,9 @@ export default function ChatRoomFormModal({ open, onClose, room = null, onSave, 
                 <Label htmlFor="stock_symbol">
                   Stock symbol {form.room_type === 'stock_specific' && <span className="text-sell-muted-foreground">*</span>}
                 </Label>
-                <Input
-                  id="stock_symbol" className="mt-1" maxLength={20} placeholder="e.g. RELIANCE, TCS"
-                  value={form.stock_symbol} onChange={(e) => set('stock_symbol', e.target.value.toUpperCase())}
-                  aria-invalid={Boolean(errors.stock_symbol)}
-                />
+                <div className="mt-1">
+                  <StockPicker id="stock_symbol" value={form.stock_symbol} name={form.stock_name} onChange={({ symbol, name }) => { set('stock_symbol', symbol); setForm((f) => ({ ...f, stock_name: name })); }} />
+                </div>
                 {fieldError('stock_symbol')}
               </div>
 

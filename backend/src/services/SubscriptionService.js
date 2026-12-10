@@ -1,6 +1,21 @@
 const db = require('../models');
 const { Op } = require('sequelize');
 
+/** end_date of a lifetime row: far enough that every "end_date > now" check stays true, and never NULL (NULL means Free). */
+const LIFETIME_END_DATE = new Date('9999-12-31T00:00:00.000Z');
+/** MySQL hands booleans back as 1/0 in raw rows and as true/false from models. */
+const isLifetime = (row) => Boolean(row) && (row.is_lifetime === true || row.is_lifetime === 1);
+
+/** Refusal for an action that makes no sense on a lifetime plan (routes answer 409 LIFETIME). */
+class LifetimeError extends Error {
+    constructor(message = 'Lifetime plans cannot be cancelled, renewed or put on autopay') {
+        super(message);
+        this.name = 'LifetimeError';
+        this.status = 409;
+        this.code = 'LIFETIME';
+    }
+}
+
 class SubscriptionService {
     /**
      * Create or Update a Subscription Plan
@@ -68,10 +83,11 @@ class SubscriptionService {
      * @param {string} userId - User ID
      * @param {string} planId - Plan ID
      * @param {string} duration - 'month' or 'year'
-     * @param {object} [options] - { transaction } so the caller can make the activation atomic with its other writes
+     * @param {object} [options] - { transaction } so the caller can make the activation atomic with its other writes;
+     *   { lifetime: { source: 'admin'|'coupon', grantedBy } } creates a lifetime row instead of a 30/365-day one
      */
     static async activateSubscription(userId, planId, duration = 'month', options = {}) {
-        const { transaction } = options;
+        const { transaction, lifetime } = options;
         const plan = await this.getPlanById(planId);
         if (!plan) throw new Error('Invalid Plan');
         if (plan.advisor_id || plan.finfluencer_id) {
@@ -87,6 +103,8 @@ class SubscriptionService {
             // Read the committed state, and block a concurrent activation until we finish.
             lock: transaction && transaction.LOCK ? transaction.LOCK.UPDATE : undefined,
         });
+        // Only a lifetime grant may replace a lifetime row; every other caller must refuse first.
+        if (!lifetime && existing.some(isLifetime)) throw new LifetimeError();
         for (const row of existing) {
             await row.update({ status: 'cancelled', auto_renew: false }, { transaction });
         }
@@ -95,7 +113,9 @@ class SubscriptionService {
         const endDate = new Date();
 
         // Calculate End Date - handle multiple cycle formats
-        if (duration === 'year' || duration === 'annual' || duration === 'annually') {
+        if (lifetime) {
+            endDate.setTime(LIFETIME_END_DATE.getTime());
+        } else if (duration === 'year' || duration === 'annual' || duration === 'annually') {
             endDate.setDate(startDate.getDate() + 365);
         } else {
             endDate.setDate(startDate.getDate() + 30);
@@ -112,7 +132,13 @@ class SubscriptionService {
             plan_type: plan.name,
             start_date: startDate,
             end_date: endDate,
-            auto_renew: false
+            auto_renew: false,
+            ...(lifetime ? {
+                is_lifetime: true,
+                grant_source: lifetime.source,
+                granted_by: lifetime.grantedBy || null,
+                billing_cycle: 'monthly',
+            } : {}),
         }, { transaction });
 
         // Update user based on plan tier
@@ -231,6 +257,8 @@ class SubscriptionService {
     static describe(row, plan = null) {
         const json = typeof row.toJSON === 'function' ? row.toJSON() : { ...row };
         if (plan && !json.SubscriptionPlan) json.SubscriptionPlan = typeof plan.toJSON === 'function' ? plan.toJSON() : plan;
+        json.is_lifetime = isLifetime(json);
+        delete json.granted_by; // the granting admin's id is staff-only (lifetime history)
         json.is_free = !json.end_date && /^(free|basic)$/i.test(String(json.plan_type || '').trim());
         return json;
     }
@@ -321,11 +349,12 @@ class SubscriptionService {
                 plan_name: (plan && plan.name) || subscription.plan_type || 'Free',
                 status: subscription.status || 'active',
                 is_free: isFree,
+                is_lifetime: Boolean(subscription.is_lifetime),
                 billing_cycle: isFree ? null : (subscription.billing_cycle || 'monthly'),
                 start_date: subscription.start_date || null,
                 end_date: subscription.end_date || null,
                 // A paid plan either renews (auto-renew on) or simply expires.
-                renews: !isFree && Boolean(subscription.auto_renew),
+                renews: !isFree && !subscription.is_lifetime && Boolean(subscription.auto_renew),
                 cancel_at_period_end: Boolean(subscription.cancelAtPeriodEnd),
                 list_price_monthly: money(plan && (plan.price_monthly || plan.price)),
                 list_price_annually: money(plan && plan.price_annually),
@@ -369,6 +398,7 @@ class SubscriptionService {
         if (!subscription) {
             throw new Error('No active subscription found');
         }
+        if (isLifetime(subscription)) throw new LifetimeError();
 
         // Calculate next billing date based on current end_date
         const nextBillingDate = new Date(subscription.end_date);
@@ -395,6 +425,7 @@ class SubscriptionService {
         if (!subscription) {
             throw new Error('No active subscription found');
         }
+        if (isLifetime(subscription)) throw new LifetimeError();
 
         await subscription.update({
             auto_renew: false,
@@ -411,6 +442,9 @@ class SubscriptionService {
      * Reactivate cancelled subscription
      */
     static async reactivateSubscription(userId) {
+        if (await db.Subscription.findOne({ where: { ...this.platformWhere(userId), status: 'active', is_lifetime: true } })) {
+            throw new LifetimeError();
+        }
         const subscription = await db.Subscription.findOne({
             where: {
                 user_id: userId,
@@ -452,6 +486,8 @@ class SubscriptionService {
         if (!currentPlan || !newPlan) {
             throw new Error('Invalid plan(s)');
         }
+        // A lifetime plan has no period to pro-rate (the sentinel end date would give a nonsense credit).
+        if (isLifetime(currentSubscription)) throw new LifetimeError();
 
         // Get pricing based on billing cycle
         const cycle = currentSubscription.billing_cycle || 'monthly';
@@ -571,6 +607,7 @@ class SubscriptionService {
     static async calculateRefundAmount(subscriptionId) {
         const subscription = await db.Subscription.findByPk(subscriptionId);
         if (!subscription) throw new Error('Subscription not found');
+        if (isLifetime(subscription)) return { refundAmount: 0, reason: 'Lifetime plans are not refundable' };
 
         // Find original transaction to get amount_paid and discount
         const transaction = await db.SubscriptionTransaction.findOne({
@@ -856,4 +893,18 @@ class SubscriptionService {
     }
 }
 
+SubscriptionService.LIFETIME_END_DATE = LIFETIME_END_DATE;
+SubscriptionService.isLifetime = isLifetime;
+SubscriptionService.LifetimeError = LifetimeError;
+/**
+ * Middleware for the generic subscription CRUD writes: lifetime is granted only through the
+ * locked, audited /subscriptions/admin/.../lifetime routes, never by a raw row write.
+ */
+const LIFETIME_FIELDS = ['is_lifetime', 'granted_by', 'grant_source'];
+SubscriptionService.stripLifetimeFields = (req, _res, next) => {
+    for (const row of [].concat(req.body || [])) {
+        if (row && typeof row === 'object') for (const f of LIFETIME_FIELDS) delete row[f];
+    }
+    next();
+};
 module.exports = SubscriptionService;

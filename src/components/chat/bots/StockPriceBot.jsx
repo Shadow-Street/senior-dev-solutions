@@ -4,7 +4,7 @@ import { Message } from '@/api/entities';
 export class StockPriceBot {
   static async postPriceUpdate(chatRoomId, stockSymbol, interval = 300000) {
     try {
-      const response = await dhanGetStockPrice({ symbol: stockSymbol });
+      const response = await dhanGetStockPrice({ stockSymbol });
       
       if (response.data?.success && response.data.data) {
         const priceData = response.data.data;

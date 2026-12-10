@@ -11,7 +11,7 @@ import PropTypes from 'prop-types';
  * onSelect(user). `actionLabel` is the button text; `excludeIds` hides people
  * already present.
  */
-export default function UserPicker({ onSelect, actionLabel = 'Add', excludeIds = [], disabled = false, id = 'user-picker' }) {
+export default function UserPicker({ onSelect, actionLabel = 'Add', excludeIds = [], disabled = false, id = 'user-picker', searchFn = chatAdminApi.searchUsers }) {
   const [term, setTerm] = useState('');
   const [results, setResults] = useState([]);
   const [state, setState] = useState('idle'); // idle | loading | done | error
@@ -23,14 +23,14 @@ export default function UserPicker({ onSelect, actionLabel = 'Add', excludeIds =
     setState('loading');
     const timer = setTimeout(async () => {
       try {
-        const users = await chatAdminApi.searchUsers(q);
+        const users = await searchFn(q);
         if (!cancelled) { setResults(Array.isArray(users) ? users : []); setState('done'); }
       } catch {
         if (!cancelled) { setResults([]); setState('error'); }
       }
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [term]);
+  }, [term, searchFn]);
 
   const shown = results.filter((u) => !excludeIds.map(String).includes(String(u.id)));
 
@@ -79,4 +79,5 @@ UserPicker.propTypes = {
   excludeIds: PropTypes.array,
   disabled: PropTypes.bool,
   id: PropTypes.string,
+  searchFn: PropTypes.func,
 };

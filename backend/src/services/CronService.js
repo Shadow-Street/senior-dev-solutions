@@ -65,6 +65,7 @@ class CronService {
                 where: {
                     status: 'active',
                     auto_renew: true,
+                    is_lifetime: { [Op.not]: true }, // lifetime never expires or renews
                     end_date: {
                         [Op.between]: [startOfDay, endOfDay]
                     }
@@ -108,6 +109,7 @@ class CronService {
             const expiredSubs = await db.Subscription.findAll({
                 where: {
                     status: 'active',
+                    is_lifetime: { [Op.not]: true },
                     end_date: {
                         [Op.lt]: new Date()
                     }

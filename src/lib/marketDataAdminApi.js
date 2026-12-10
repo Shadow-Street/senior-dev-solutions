@@ -13,6 +13,12 @@ export const marketDataAdminApi = {
   test: () => apiClient.post('/admin/market-data/dhan/test').then((r) => r.data),
 };
 
+/** IndianAPI end-of-day fallback: monthly request budget and per-feed state; refresh spends budget. */
+export const indianApiAdminApi = {
+  status: () => apiClient.get('/admin/market-data/indianapi').then((r) => r.data),
+  refresh: (feed) => apiClient.post('/admin/market-data/indianapi/refresh', feed ? { feed } : {}).then((r) => r.data),
+};
+
 /** Best message from an API error, falling back to a generic one. Never includes request bodies. */
 export function marketDataErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
   return error?.response?.data?.error || fallback;
