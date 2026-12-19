@@ -23,6 +23,20 @@ import {
 import { Plus, Edit, Trash2, Eye, EyeOff, Sparkles, Calendar, Users, Palette, Zap, Gift, Server, AlertTriangle, AlertCircle, CheckCircle, Megaphone, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 
+const toUtcIso = (localVal) => {
+  if (!localVal) return null;
+  const d = new Date(localVal);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+const toLocalInput = (isoVal) => {
+  if (!isoVal) return '';
+  const d = new Date(isoVal);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 export default function AnnouncementManagement() {
   const [announcements, setAnnouncements] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -110,6 +124,10 @@ export default function AnnouncementManagement() {
     try {
       await Announcement.create({
         ...formData,
+        start_date: toUtcIso(formData.start_date),
+        end_date: toUtcIso(formData.end_date),
+        starts_at: toUtcIso(formData.start_date),
+        ends_at: toUtcIso(formData.end_date),
         created_by: currentUser.id,
         created_by_name: currentUser.display_name || currentUser.email,
       });
@@ -131,7 +149,13 @@ export default function AnnouncementManagement() {
     }
 
     try {
-      await Announcement.update(editingAnnouncement.id, formData);
+      await Announcement.update(editingAnnouncement.id, {
+        ...formData,
+        start_date: toUtcIso(formData.start_date),
+        end_date: toUtcIso(formData.end_date),
+        starts_at: toUtcIso(formData.start_date),
+        ends_at: toUtcIso(formData.end_date),
+      });
       toast.success('✅ Announcement updated successfully!');
       setEditingAnnouncement(null);
       resetForm();
@@ -197,8 +221,8 @@ export default function AnnouncementManagement() {
       animation: announcement.animation || 'sparkles',
       is_active: announcement.is_active,
       priority: announcement.priority || 0,
-      start_date: announcement.start_date || '',
-      end_date: announcement.end_date || '',
+      start_date: toLocalInput(announcement.starts_at || announcement.start_date),
+      end_date: toLocalInput(announcement.ends_at || announcement.end_date),
       target_audience: announcement.target_audience || 'all',
       action_url: announcement.action_url || '',
       action_label: announcement.action_label || '',
