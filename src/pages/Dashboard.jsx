@@ -140,6 +140,8 @@ export default function Dashboard() {
   return (
     <div className="w-full bg-background">
       <div className="mx-auto w-full max-w-[1680px] space-y-4 p-4 sm:space-y-5 sm:p-5 lg:p-6">
+        <AnnouncementBanner />
+
         {/* ---------- Hero banner ---------- */}
         <section className="relative isolate overflow-hidden rounded-2xl bg-[linear-gradient(90deg,#3506B2_0%,#3A04C5_55%,#343DA1_100%)] text-white shadow-sm">
           {/* Blue bull banner. The section background is sampled from the
@@ -257,8 +259,6 @@ export default function Dashboard() {
         {/* ---------- Movers + community poll ---------- */}
         <div className="grid gap-4 sm:gap-5 xl:grid-cols-3">
           <div className="min-w-0 xl:col-span-2">
-            <AnnouncementBanner />
-
             <TopMovers gainers={stats.gainers} losers={stats.losers} isLoading={isLoading} error={marketError} />
 
             <BreakoutStocks />

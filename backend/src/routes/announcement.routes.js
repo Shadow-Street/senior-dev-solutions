@@ -64,16 +64,26 @@ function matchesAudience(row, user) {
 router.get("/active", optionalAuthenticate, async (req, res) => {
   try {
     const now = new Date();
-    const rows = await db.Announcement.findAll({
-      where: {
-        is_active: true,
-        [Op.and]: [
-          { [Op.or]: [{ starts_at: null }, { starts_at: { [Op.lte]: now } }] },
-          { [Op.or]: [{ ends_at: null }, { ends_at: { [Op.gte]: now } }] },
-        ],
-      },
-      order: [["created_at", "DESC"]],
-    });
+    const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const where = {
+      is_active: true,
+      [Op.and]: [
+        { [Op.or]: [{ starts_at: null }, { starts_at: { [Op.lte]: now } }] },
+        { [Op.or]: [{ ends_at: null }, { ends_at: { [Op.gte]: startOfToday } }] },
+      ],
+    };
+
+    let rows;
+    try {
+      rows = await db.Announcement.findAll({ where, order: [["created_at", "DESC"]] });
+    } catch {
+      // Fallback if 031_announcements_and_ads_enhancements.sql columns are not yet migrated
+      rows = await db.Announcement.findAll({
+        where,
+        attributes: ["id", "title", "message", "type", "priority", "target", "is_active", "starts_at", "ends_at", "created_by", "created_at", "updated_at"],
+        order: [["created_at", "DESC"]],
+      });
+    }
 
     let currentUser = req.user || null;
     if (req.user && req.user.id && db.User) {
