@@ -151,11 +151,11 @@ export default function SuperAdmin() {
   }
 
   return (
-    <div className="min-h-screen bg-surface-2 flex flex-col md:flex-row font-sans">
+    <div className="min-h-screen md:h-dvh md:overflow-hidden bg-surface-2 flex flex-col md:flex-row font-sans">
       <EnsureSuperAdminRoles />
 
       {/* Sidebar */}
-      <aside className="w-full md:w-72 bg-protocall-sidebar-bg text-white flex-shrink-0 flex flex-col shadow-2xl z-20">
+      <aside className="w-full md:w-72 md:h-full md:overflow-hidden bg-protocall-sidebar-bg text-white flex-shrink-0 flex flex-col shadow-2xl z-20">
         {/* Sidebar Header */}
         <div className="h-20 flex items-center px-6 bg-gradient-to-r from-protocall-deep to-protocall-blue shadow-lg">
           <div className="flex items-center gap-3">
@@ -221,7 +221,7 @@ export default function SuperAdmin() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col bg-surface-2 min-h-screen md:h-screen overflow-hidden">
+      <main className="flex-1 min-w-0 flex flex-col bg-surface-2 md:h-full md:overflow-hidden">
         {/* Top Header */}
         <header className="h-20 bg-white border-b border-border flex items-center justify-between px-8 shadow-sm z-10">
           <div className="flex items-center gap-4">
