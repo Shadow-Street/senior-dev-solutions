@@ -12,7 +12,8 @@ function normalizeAnnouncementPayload(data, req) {
     out.starts_at = out.start_date || null;
   }
   if (out.end_date !== undefined && out.ends_at === undefined) {
-    out.ends_at = out.end_date || null;
+    const rawEnd = out.end_date ? String(out.end_date).trim() : '';
+    out.ends_at = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? `${rawEnd}T23:59:59.999Z` : (rawEnd || null);
   }
   if (out.target_audience !== undefined && out.target === undefined) {
     out.target = out.target_audience || "all";
@@ -74,6 +75,18 @@ router.get("/active", optionalAuthenticate, async (req, res) => {
       order: [["created_at", "DESC"]],
     });
 
+    let currentUser = req.user || null;
+    if (req.user && req.user.id && db.User) {
+      try {
+        const dbUser = await db.User.findByPk(req.user.id, {
+          attributes: ["id", "role", "app_role", "is_premium"],
+        });
+        if (dbUser) currentUser = dbUser;
+      } catch {
+        // Keep token user on lookup failure
+      }
+    }
+
     let dismissedIds = new Set();
     if (req.user && req.user.id && db.AnnouncementDismissal) {
       try {
@@ -90,7 +103,7 @@ router.get("/active", optionalAuthenticate, async (req, res) => {
     const visible = rows
       .map((r) => (typeof r.get === "function" ? r.get({ plain: true }) : r))
       .filter((r) => !dismissedIds.has(String(r.id)))
-      .filter((r) => matchesAudience(r, req.user))
+      .filter((r) => matchesAudience(r, currentUser))
       .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0));
 
     return res.json(visible);
