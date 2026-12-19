@@ -900,17 +900,33 @@ module.exports = {
   AdCampaign: createModel('ad_campaigns', {
     advertiser_id: DataTypes.UUID,
     name: DataTypes.STRING,
+    title: DataTypes.STRING,
     description: DataTypes.TEXT,
+    creative_url: DataTypes.STRING(500),
+    cta_link: DataTypes.STRING(500),
+    billing_model: { type: DataTypes.STRING(30), defaultValue: 'cpc' },
+    cpc_rate: DataTypes.DECIMAL(10, 2),
+    weekly_fee: DataTypes.DECIMAL(15, 2),
+    monthly_fee: DataTypes.DECIMAL(15, 2),
+    total_budget: DataTypes.DECIMAL(15, 2),
+    daily_budget: DataTypes.DECIMAL(15, 2),
     budget: DataTypes.DECIMAL(15, 2),
-    spent: DataTypes.DECIMAL(15, 2),
-    status: DataTypes.STRING,
+    spent: { type: DataTypes.DECIMAL(15, 2), defaultValue: 0 },
+    revenue_generated: { type: DataTypes.DECIMAL(15, 2), defaultValue: 0 },
+    status: { type: DataTypes.STRING(30), defaultValue: 'pending' },
     start_date: DataTypes.DATE,
     end_date: DataTypes.DATE,
-    priority: DataTypes.INTEGER,
+    priority: { type: DataTypes.INTEGER, defaultValue: 0 },
     target_audience: DataTypes.JSON,
+    target_sectors: DataTypes.JSON,
+    target_stocks: DataTypes.JSON,
+    placement_locations: DataTypes.JSON,
+    display_frequency: { type: DataTypes.INTEGER, defaultValue: 1 },
+    visibility_rules: DataTypes.JSON,
     creative_urls: DataTypes.JSON,
-    impressions: DataTypes.INTEGER,
-    clicks: DataTypes.INTEGER
+    rejection_reason: DataTypes.TEXT,
+    impressions: { type: DataTypes.INTEGER, defaultValue: 0 },
+    clicks: { type: DataTypes.INTEGER, defaultValue: 0 }
   }),
   AdTransaction: createModel('ad_transactions', {
     campaign_id: DataTypes.UUID,
@@ -1053,6 +1069,8 @@ module.exports = {
   EmailLog: createModel('email_logs', {
     user_id: DataTypes.UUID,
     template_id: DataTypes.UUID,
+    template_key: DataTypes.STRING(100),
+    dedupe_key: DataTypes.STRING(255),
     to_email: DataTypes.STRING,
     subject: DataTypes.STRING,
     body: DataTypes.TEXT,
@@ -1218,10 +1236,32 @@ module.exports = {
     type: { type: DataTypes.STRING, defaultValue: 'info' },     // info | warning | success
     priority: { type: DataTypes.STRING, defaultValue: 'normal' },
     target: { type: DataTypes.STRING, defaultValue: 'all' },    // all | premium | advisors
+    target_audience: DataTypes.STRING(50),
     is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
     starts_at: DataTypes.DATE,
     ends_at: DataTypes.DATE,
-    created_by: DataTypes.UUID
+    gradient: DataTypes.STRING(100),
+    icon: DataTypes.STRING(50),
+    animation: DataTypes.STRING(50),
+    action_url: DataTypes.STRING(500),
+    action_label: DataTypes.STRING(100),
+    created_by: DataTypes.UUID,
+    created_by_name: DataTypes.STRING
+  }),
+  AnnouncementDismissal: createModel('announcement_dismissals', {
+    announcement_id: { type: DataTypes.UUID, allowNull: false },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    dismissed_at: { type: DataTypes.DATE, defaultValue: DataTypes.NOW }
+  }),
+  LifetimeCampaign: createModel('lifetime_campaigns', {
+    name: { type: DataTypes.STRING(150), defaultValue: 'Early Member Lifetime Free Access' },
+    is_enabled: { type: DataTypes.BOOLEAN, defaultValue: false },
+    max_eligible_users: { type: DataTypes.INTEGER, defaultValue: 100 },
+    eligible_count: { type: DataTypes.INTEGER, defaultValue: 0 },
+    plan_id: DataTypes.UUID,
+    start_date: DataTypes.DATE,
+    end_date: DataTypes.DATE,
+    updated_by: DataTypes.UUID
   }),
 
   // --- Financials -----------------------------------------------------

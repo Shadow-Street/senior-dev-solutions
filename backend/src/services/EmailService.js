@@ -64,45 +64,144 @@ class EmailService {
      */
     get fromAddress() {
         return (
+            this._smtpOverride?.fromEmail ||
             process.env.EMAIL_FROM ||
             process.env.SMTP_FROM ||
+            this._smtpOverride?.user ||
             process.env.SMTP_USER ||
             ''
         );
     }
 
-    async sendEmail(to, subject, html) {
+    getSmtpConfig() {
+        const host = this._smtpOverride?.host || process.env.SMTP_HOST || 'smtp.gmail.com';
+        const port = Number(this._smtpOverride?.port || process.env.SMTP_PORT || 587);
+        const user = this._smtpOverride?.user || process.env.SMTP_USER || '';
+        const passSet = Boolean(this._smtpOverride?.pass || process.env.SMTP_PASS);
+        const fromName = this._smtpOverride?.fromName || process.env.EMAIL_FROM_NAME || 'Protocall';
+        const fromEmail = this.fromAddress;
+        return { host, port, user, passSet, fromName, fromEmail, configured: Boolean(user && passSet) };
+    }
+
+    configureSmtp({ host, port, user, pass, fromName, fromEmail } = {}) {
+        this._smtpOverride = {
+            ...(this._smtpOverride || {}),
+            ...(host ? { host: String(host).trim() } : {}),
+            ...(port ? { port: Number(port) } : {}),
+            ...(user ? { user: String(user).trim() } : {}),
+            ...(pass ? { pass: String(pass) } : {}),
+            ...(fromName ? { fromName: String(fromName).trim() } : {}),
+            ...(fromEmail ? { fromEmail: String(fromEmail).trim() } : {}),
+        };
+        const cfg = this.getSmtpConfig();
+        this.transporter = nodemailer.createTransport({
+            host: cfg.host,
+            port: cfg.port,
+            secure: cfg.port === 465,
+            auth: {
+                user: cfg.user,
+                pass: this._smtpOverride?.pass || process.env.SMTP_PASS,
+            },
+        });
+        return cfg;
+    }
+
+    async _writeLog({ userId = null, templateId = null, templateKey = null, dedupeKey = null, to, subject, body, status, errorMessage = null }) {
         try {
-            if (!process.env.SMTP_USER) {
+            const db = require('../models');
+            if (!db.EmailLog) return;
+            await db.EmailLog.create({
+                user_id: userId,
+                template_id: templateId,
+                template_key: templateKey,
+                dedupe_key: dedupeKey,
+                to_email: String(to || '').slice(0, 255),
+                subject: String(subject || '').slice(0, 255),
+                body: body ? String(body).slice(0, 10000) : null,
+                status,
+                sent_at: status === 'sent' ? new Date() : null,
+                error_message: errorMessage ? String(errorMessage).slice(0, 2000) : null,
+            });
+        } catch {
+            // Never let logging break email or caller flow
+        }
+    }
+
+    async _isDuplicate(dedupeKey) {
+        if (!dedupeKey) return false;
+        try {
+            const db = require('../models');
+            if (!db.EmailLog) return false;
+            const existing = await db.EmailLog.findOne({
+                where: { dedupe_key: dedupeKey, status: 'sent' },
+                attributes: ['id'],
+            });
+            return Boolean(existing);
+        } catch {
+            return false;
+        }
+    }
+
+    async sendEmail(to, subject, html, meta = {}) {
+        try {
+            if (meta?.dedupeKey && (await this._isDuplicate(meta.dedupeKey))) {
+                return { skipped: true, reason: 'duplicate' };
+            }
+
+            const smtpUser = this._smtpOverride?.user || process.env.SMTP_USER;
+            if (!smtpUser) {
                 console.warn('SMTP_USER not set. Skipping email sending. Content:', subject);
-                return;
+                await this._writeLog({ ...meta, to, subject, body: html, status: 'skipped', errorMessage: 'SMTP_USER not configured' });
+                return null;
             }
 
             const address = this.fromAddress;
             if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-                // Fail loudly in the log rather than at the SMTP conversation,
-                // where the real cause is much harder to recognise.
                 console.error(
                     `[email] EMAIL_FROM/SMTP_FROM is not a valid address ("${address}"). ` +
                     `Not sending "${subject}".`
                 );
+                await this._writeLog({ ...meta, to, subject, body: html, status: 'failed', errorMessage: `Invalid sender address: ${address}` });
                 return null;
             }
 
+            const fromName = this._smtpOverride?.fromName || process.env.EMAIL_FROM_NAME || 'Protocall';
             const info = await this.transporter.sendMail({
-                from: `"${process.env.EMAIL_FROM_NAME || 'Protocall'}" <${address}>`,
+                from: `"${fromName}" <${address}>`,
                 to,
                 subject,
                 html,
             });
 
             console.log('Message sent: %s', info.messageId);
+            await this._writeLog({ ...meta, to, subject, body: html, status: 'sent' });
             return info;
         } catch (error) {
             console.error('Error sending email:', error);
+            await this._writeLog({ ...meta, to, subject, body: html, status: 'failed', errorMessage: error?.message || 'Send failed' });
             // Don't throw error to prevent blocking main flow
             return null;
         }
+    }
+
+    async testSmtp(toEmail) {
+        const cfg = this.getSmtpConfig();
+        if (!cfg.configured) {
+            return { ok: false, error: 'SMTP credentials are not configured (SMTP_USER / SMTP_PASS missing).' };
+        }
+        const info = await this.sendEmail(
+            toEmail,
+            'Protocall SMTP Configuration Test',
+            shell(`
+              <h2 style="color: #6D28D9; margin: 0 0 12px;">SMTP Test Successful</h2>
+              <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">Your Protocall email configuration (${esc(cfg.host)}:${esc(cfg.port)}) is working properly.</p>
+            `),
+            { templateKey: 'smtp_test' }
+        );
+        if (!info) {
+            return { ok: false, error: 'Email delivery failed. Check email logs and SMTP credentials.' };
+        }
+        return { ok: true, messageId: info.messageId };
     }
 
     // == Templates ==
@@ -303,6 +402,42 @@ class EmailService {
         <p>Thank you for upgrading!</p>
       </div>
     `;
+    }
+
+    getLifetimeAccessTemplate(userName, planName = 'Premium') {
+        const subUrl = appLink('/Subscription');
+        return shell(`
+          <h2 style="color: #6D28D9; margin: 0 0 14px;">Congratulations! Lifetime Free Access Unlocked</h2>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">Hi ${esc(userName)},</p>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">
+            <strong>Congratulations! You are one of our exclusive members. You have received lifetime free access to Protocall (${esc(planLabel(planName))} Plan).</strong>
+          </p>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">
+            Your lifetime access never expires and requires no renewal. Enjoy full access to Indian stock insights, community rooms, and portfolio tools.
+          </p>
+          ${subUrl ? button(subUrl, 'View My Subscription') : ''}
+        `);
+    }
+
+    getSubscriptionExpiredTemplate(userName, planName) {
+        const subUrl = appLink('/Subscription');
+        return shell(`
+          <h2 style="color: #6D28D9; margin: 0 0 14px;">Your ${esc(planLabel(planName))} Plan Has Expired</h2>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">Hi ${esc(userName)},</p>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">
+            Your Protocall <strong>${esc(planLabel(planName))}</strong> subscription has expired and your account has been moved to the Free plan.
+          </p>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6;">Renew anytime to restore your premium features.</p>
+          ${subUrl ? button(subUrl, 'Renew Subscription') : ''}
+        `);
+    }
+
+    getAnnouncementTemplate(title, message, actionUrl = null, actionLabel = 'Open Protocall') {
+        return shell(`
+          <h2 style="color: #6D28D9; margin: 0 0 14px;">${esc(title)}</h2>
+          <p style="color: #1E1B24; font-size: 15px; line-height: 1.6; white-space: pre-line;">${esc(message)}</p>
+          ${actionUrl ? button(actionUrl, actionLabel) : ''}
+        `);
     }
 }
 

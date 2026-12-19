@@ -1,8 +1,10 @@
 
 import React, { useState, useRef } from 'react';
+import PropTypes from 'prop-types';
 import { User } from '@/api/entities';
+import apiClient from '@/lib/apiClient';
 import { useAuth } from '@/components/context/AuthContext';
-import { UploadFile, SendEmail } from '@/api/integrations';
+import { UploadFile } from '@/api/integrations';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -132,71 +134,62 @@ export default function ProfileGeneralSettings({ user, onUserUpdate }) {
   };
 
   const handleSendOtp = async () => {
-    if (!tempMobileNumber || tempMobileNumber.length !== 10) {
-      toast.error('Please enter a valid 10-digit mobile number');
+    const clean = String(tempMobileNumber || '').replace(/[\s\-()]/g, '').trim();
+    if (!clean || clean.length < 7 || clean.length > 15) {
+      toast.error('Please enter a valid mobile number (7-15 digits)');
       return;
     }
-    
+
     setIsSendingOtp(true);
     try {
-      const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-      
-      await SendEmail({
-        to: user.email,
-        subject: 'Mobile Number Verification - Protocall',
-        body: `Your OTP for mobile number verification is: ${generatedOtp}. This OTP is valid for 5 minutes.`
+      const countryCode = (user && user['country_code']) || '+91';
+      await apiClient.post('/auth/send-mobile-otp', {
+        country_code: countryCode,
+        mobile_number: clean,
       });
-
-      window.tempOtp = generatedOtp;
-      window.otpExpiry = Date.now() + 5 * 60 * 1000;
 
       setOtpSent(true);
       setOtpCooldown(60);
-      toast.success(`OTP sent to ${user.email}. Please check your inbox and spam folder.`);
+      toast.success(`Verification code sent to ${user.email}. Please check your inbox.`);
     } catch (error) {
-      console.error("Error sending OTP:", error);
-      toast.error('Failed to send OTP. Please verify your email and try again.');
+      const msg = error?.response?.data?.error || 'Failed to send verification code.';
+      toast.error(msg);
     } finally {
       setIsSendingOtp(false);
     }
   };
 
   const handleVerifyOtp = async () => {
-    if (!otp) {
-      toast.error('Please enter the OTP');
-      return;
-    }
-
-    if (Date.now() > window.otpExpiry) {
-      toast.error('OTP has expired. Please request a new one.');
-      setOtpSent(false);
-      setOtp('');
-      return;
-    }
-
-    if (otp !== window.tempOtp) {
-      toast.error('Invalid OTP. Please check and try again.');
+    if (!otp || otp.length !== 6) {
+      toast.error('Please enter the 6-digit verification code');
       return;
     }
 
     setIsVerifyingOtp(true);
     try {
-      await User.updateMyUserData({ mobile_number: tempMobileNumber });
-      onUserUpdate({ ...user, mobile_number: tempMobileNumber });
-      
-      setMobileNumber(tempMobileNumber);
+      const countryCode = (user && user['country_code']) || '+91';
+      const { data } = await apiClient.post('/auth/verify-mobile-otp', {
+        country_code: countryCode,
+        mobile_number: String(tempMobileNumber || '').replace(/[\s\-()]/g, '').trim(),
+        otp,
+      });
+      onUserUpdate({
+        ...user,
+        country_code: data.country_code,
+        mobile_number: data.mobile_number,
+        mobile_verified: true,
+      });
+
+      setMobileNumber(data.mobile_number);
       setIsEditingMobile(false);
       setOtpSent(false);
       setOtp('');
       setTempMobileNumber('');
-      
-      delete window.tempOtp;
-      delete window.otpExpiry;
-      
-      toast.success('Mobile number updated successfully!');
+
+      toast.success('Mobile number verified and updated!');
     } catch (error) {
-      console.error("Error updating mobile number:", error);
-      toast.error('Failed to update mobile number');
+      const msg = error?.response?.data?.error || 'Failed to verify mobile number';
+      toast.error(msg);
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -207,8 +200,6 @@ export default function ProfileGeneralSettings({ user, onUserUpdate }) {
     setOtpSent(false);
     setOtp('');
     setTempMobileNumber('');
-    delete window.tempOtp;
-    delete window.otpExpiry;
   };
 
   const handleLogout = async () => {
@@ -505,3 +496,8 @@ export default function ProfileGeneralSettings({ user, onUserUpdate }) {
     </div>
   );
 }
+
+ProfileGeneralSettings.propTypes = {
+  user: PropTypes.object,
+  onUserUpdate: PropTypes.func,
+};

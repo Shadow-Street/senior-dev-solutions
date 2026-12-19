@@ -130,6 +130,8 @@ export const lifetimeAdminApi = {
   grant: (userId, { plan_id, reason }) => apiClient.post(`/subscriptions/admin/users/${userId}/lifetime`, { plan_id, reason }).then((r) => r.data),
   revoke: (userId, { reason }) => apiClient.delete(`/subscriptions/admin/users/${userId}/lifetime`, { data: { reason } }).then((r) => r.data),
   history: (userId) => apiClient.get(`/subscriptions/admin/users/${userId}/lifetime/history`).then((r) => r.data?.items || []),
+  getCampaign: () => apiClient.get('/subscriptions/admin/campaign').then((r) => r.data),
+  saveCampaign: (payload) => apiClient.put('/subscriptions/admin/campaign', payload).then((r) => r.data),
 };
 
 /** Rupee text, e.g. ₹1,499 or ₹499.50; "—" for anything that is not a number. */

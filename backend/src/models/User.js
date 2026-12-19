@@ -27,6 +27,19 @@ module.exports = (sequelize) => {
         allowNull: false,
         unique: 'users_email_uk', // Named constraint to prevent duplication
       },
+      country_code: {
+        type: DataTypes.STRING(10),
+        allowNull: true,
+      },
+      mobile_number: {
+        type: DataTypes.STRING(20),
+        allowNull: true,
+      },
+      mobile_verified: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
       password: {
         type: DataTypes.STRING(255),
         allowNull: false,
@@ -58,6 +71,11 @@ module.exports = (sequelize) => {
       },
       is_premium: {
         type: DataTypes.BOOLEAN,
+        defaultValue: false,
+      },
+      lifetime_popup_dismissed: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
         defaultValue: false,
       },
       app_role: { // Differentiating from 'role' which might be db role

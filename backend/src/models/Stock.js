@@ -58,6 +58,21 @@ module.exports = (sequelize) => {
       volume: {
         type: DataTypes.BIGINT,
       },
+      day_high: {
+        type: DataTypes.DECIMAL(15, 2),
+      },
+      day_low: {
+        type: DataTypes.DECIMAL(15, 2),
+      },
+      year_high: {
+        type: DataTypes.DECIMAL(15, 2),
+      },
+      year_low: {
+        type: DataTypes.DECIMAL(15, 2),
+      },
+      avg_volume: {
+        type: DataTypes.BIGINT,
+      },
     },
     {
       tableName: "stocks",

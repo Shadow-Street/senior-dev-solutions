@@ -176,7 +176,7 @@ export default function ProfileSubscriptionSection({ subscription }) {
       </Card>
 
       {/* Upgrade Option */}
-      {String(subscription.plan_type || '').toLowerCase() !== 'vip' && (
+      {!subscription?.is_lifetime && String(subscription.plan_type || '').toLowerCase() !== 'vip' && (
         <Card className="bg-card border-protocall-premium-light">
           <CardContent className="p-6 text-center">
             <h3 className="font-semibold text-lg mb-2">Want More Features?</h3>

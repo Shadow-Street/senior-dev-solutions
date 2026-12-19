@@ -65,14 +65,17 @@ class AuthController {
     try {
       // `role` is deliberately not read from the body: a client-chosen role at
       // sign-up was trusted by role checks that fall back from app_role to role.
-      const { email, password, name } = req.body;
+      const { email, password, name, country_code, mobile_number } = req.body;
       const requiredFields = ["email", "password", "name"];
       const errorMessage = validateRequiredFields(requiredFields, req.body);
       if (errorMessage) {
         return res.status(400).json({ message: errorMessage });
       }
 
-      const { user } = await AuthService.register(email, password, name, 'user');
+      const { user } = await AuthService.register(email, password, name, 'user', {
+        country_code,
+        mobile_number,
+      });
 
       /**
        * No session is issued here any more.
@@ -145,12 +148,17 @@ static async me(req, res) {
         // session user arrived without the field the whole app renders.
         "display_name",
         "email",
+        "country_code",
+        "mobile_number",
+        "mobile_verified",
         "role",
         "app_role",
         "status",
         "is_premium",
+        "lifetime_popup_dismissed",
         "verify_step",
         "profile_image_url",
+        "google_id",
         "created_at"
       ]
     });
@@ -242,13 +250,108 @@ static async me(req, res) {
     }
   }
 
+  static async sendMobileOtp(req, res) {
+    try {
+      const { validateMobileInput, isMobileTaken } = require("../utils/mobileValidation");
+      const check = validateMobileInput(req.body?.country_code, req.body?.mobile_number);
+      if (!check.ok) return res.status(400).json({ error: check.error });
+
+      if (await isMobileTaken(User, check.country_code, check.mobile_number, req.user.id)) {
+        return res.status(409).json({ error: "This mobile number is already registered with another account" });
+      }
+
+      const user = await User.findByPk(req.user.id);
+      if (!user) return res.status(404).json({ error: "User not found" });
+
+      await VerificationService.sendMobileOtp(user, `${check.country_code} ${check.mobile_number}`);
+      return res.json({ message: "Verification code sent to your registered email" });
+    } catch (error) {
+      console.error("sendMobileOtp error:", error);
+      return res.status(500).json({ error: "Could not send verification code" });
+    }
+  }
+
+  static async verifyMobileOtp(req, res) {
+    try {
+      const { validateMobileInput, isMobileTaken } = require("../utils/mobileValidation");
+      const check = validateMobileInput(req.body?.country_code, req.body?.mobile_number);
+      if (!check.ok) return res.status(400).json({ error: check.error });
+
+      const otp = String(req.body?.otp || "").trim();
+      if (!/^\d{6}$/.test(otp)) return res.status(400).json({ error: "A 6-digit verification code is required" });
+
+      const user = await User.findByPk(req.user.id);
+      if (!user) return res.status(404).json({ error: "User not found" });
+
+      const result = await VerificationService.verify(user.email, VerificationService.PURPOSE.MOBILE, otp);
+      if (!result.ok) {
+        const messages = {
+          expired: "Verification code expired. Please request a new one.",
+          too_many_attempts: "Too many incorrect attempts. Please request a new code.",
+          invalid: "Invalid verification code.",
+        };
+        return res.status(400).json({ error: messages[result.reason] || "Invalid code" });
+      }
+
+      if (await isMobileTaken(User, check.country_code, check.mobile_number, user.id)) {
+        return res.status(409).json({ error: "This mobile number is already registered with another account" });
+      }
+
+      await VerificationService.consume(result.record);
+      await user.update({
+        country_code: check.country_code,
+        mobile_number: check.mobile_number,
+        mobile_verified: true,
+      });
+
+      return res.json({
+        message: "Mobile number verified and updated",
+        country_code: check.country_code,
+        mobile_number: check.mobile_number,
+        mobile_verified: true,
+      });
+    } catch (error) {
+      console.error("verifyMobileOtp error:", error);
+      return res.status(500).json({ error: "Could not verify mobile number" });
+    }
+  }
+
+  static async linkGoogle(req, res) {
+    try {
+      const { token } = req.body || {};
+      if (typeof token !== "string" || !token || token.length > 4096) {
+        return res.status(400).json({ error: "A Google sign-in token is required." });
+      }
+      await AuthService.linkGoogleAccount(req.user.id, token);
+      return res.json({ message: "Google account linked successfully" });
+    } catch (error) {
+      const status = {
+        GOOGLE_NOT_CONFIGURED: 503,
+        GOOGLE_TOKEN_INVALID: 401,
+        GOOGLE_EMAIL_UNVERIFIED: 403,
+        GOOGLE_ACCOUNT_MISMATCH: 409,
+      }[error.code] || 400;
+      return res.status(status).json({ error: error.message, code: error.code });
+    }
+  }
+
+  static async dismissLifetimePopup(req, res) {
+    try {
+      await User.update({ lifetime_popup_dismissed: true }, { where: { id: req.user.id } });
+      return res.json({ success: true });
+    } catch (error) {
+      console.error("dismissLifetimePopup error:", error);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  }
+
   static setAuthCookies(res, accessToken, refreshToken) {
     const isProd = process.env.NODE_ENV === "production";
     res.cookie("accessToken", accessToken, {
       httpOnly: true,
       secure: isProd,
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: 15 * 60 * 1000,
     });
 
     res.cookie("refreshToken", refreshToken, {
@@ -297,24 +400,46 @@ static async me(req, res) {
       await VerificationService.consume(result.record);
       await user.update({ email_verified: true, verify_step: 2 });
 
+      // Check registration-based lifetime free access campaign (concurrency-safe)
+      let lifetimeGrant = { granted: false };
+      try {
+        const LifetimeCampaignService = require("../services/LifetimeCampaignService");
+        lifetimeGrant = await LifetimeCampaignService.claimCampaignSlotIfEligible(user.id);
+        if (lifetimeGrant.granted) {
+          user.is_premium = true;
+          user.lifetime_popup_dismissed = false;
+        }
+      } catch (campErr) {
+        console.error("[verifyOtp] lifetime campaign check failed:", campErr.message);
+      }
+
       const { accessToken, refreshToken } = await AuthService.issueTokens(user, {
         userAgent: req.get("user-agent"),
         ip: req.ip,
       });
       AuthController.setAuthCookies(res, accessToken, refreshToken);
 
-      // Welcome mail is best-effort: EmailService swallows its own failures,
-      // and a mail problem must not fail a verification that already succeeded.
+      // Welcome & lifetime emails are best-effort: never fail verification.
       EmailService.sendEmail(
         user.email,
         "Welcome to Protocall",
-        EmailService.getWelcomeEmailTemplate(user.display_name || user.name || "there")
+        EmailService.getWelcomeEmailTemplate(user.display_name || user.name || "there"),
+        { userId: user.id, templateKey: "welcome", dedupeKey: `welcome:${user.id}` }
       );
+      if (lifetimeGrant.granted && typeof EmailService.getLifetimeAccessTemplate === "function") {
+        EmailService.sendEmail(
+          user.email,
+          "Congratulations! You have Lifetime Free Access to Protocall",
+          EmailService.getLifetimeAccessTemplate(user.display_name || user.name || "there"),
+          { userId: user.id, templateKey: "lifetime_access", dedupeKey: `lifetime:${user.id}` }
+        );
+      }
 
       return res.status(200).json({
         message: "Email verified",
         accessToken,
         refreshToken,
+        lifetimeGranted: Boolean(lifetimeGrant.granted),
         user: AuthController.publicUser(user),
       });
     } catch (error) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import apiClient from '@/lib/apiClient';
 import { useAuth } from '@/components/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,17 @@ import { toast } from 'sonner';
 import AuthShell from '@/components/auth/AuthShell';
 import { authUrl, nextFromSearch } from '@/lib/safeNext';
 import { usePublicConfig } from '@/lib/platformSettingsApi';
+
+const COUNTRY_CODES = [
+  { code: '+91', label: '🇮🇳 +91 (IN)' },
+  { code: '+1', label: '🇺🇸 +1 (US/CA)' },
+  { code: '+44', label: '🇬🇧 +44 (UK)' },
+  { code: '+971', label: '🇦🇪 +971 (UAE)' },
+  { code: '+65', label: '🇸🇬 +65 (SG)' },
+  { code: '+61', label: '🇦🇺 +61 (AU)' },
+  { code: '+49', label: '🇩🇪 +49 (DE)' },
+  { code: '+81', label: '🇯🇵 +81 (JP)' },
+];
 
 /** Rules shown live, so nothing is rejected only after pressing the button. */
 const PASSWORD_RULES = [
@@ -27,11 +39,12 @@ export default function Register() {
   const next = nextFromSearch(location.search);
   const landing = next || '/Dashboard';
   const loginHref = authUrl('/login', next);
-  const { user, loading: authLoading, refreshUser } = useAuth();
+  const { user, loading: authLoading, refreshUser, googleLogin } = useAuth();
+  const googleEnabled = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
   // 'details' collects the account; 'verify' confirms the emailed code.
   const [step, setStep] = useState('details');
-  const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
+  const [form, setForm] = useState({ name: '', email: '', country_code: '+91', mobile_number: '', password: '', confirmPassword: '' });
   const [code, setCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -68,10 +81,13 @@ export default function Register() {
   const validateDetails = () => {
     const name = form.name.trim();
     const email = form.email.trim();
-    if (!name || !email || !form.password || !form.confirmPassword) {
+    const mobile = form.mobile_number.replace(/[\s\-()]/g, '').trim();
+    if (!name || !email || !mobile || !form.password || !form.confirmPassword) {
       return 'Fill in every field to continue.';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'That email address does not look right.';
+    if (!/^\d{7,15}$/.test(mobile)) return 'Mobile number must be 7-15 digits.';
+    if (form.country_code === '+91' && mobile.length !== 10) return 'Indian mobile number (+91) must be 10 digits.';
     if (passwordChecks.some((c) => !c.ok)) return 'Your password does not meet the requirements below.';
     if (form.password !== form.confirmPassword) return 'The two passwords do not match.';
     return '';
@@ -96,6 +112,8 @@ export default function Register() {
       await apiClient.post('/auth/register', {
         name: form.name.trim(),
         email: form.email.trim().toLowerCase(),
+        country_code: form.country_code,
+        mobile_number: form.mobile_number.replace(/[\s\-()]/g, '').trim(),
         password: form.password,
       });
       setStep('verify');
@@ -322,6 +340,42 @@ export default function Register() {
         </div>
 
         <div className="space-y-2">
+          <Label htmlFor="mobile_number">Mobile number</Label>
+          <div className="flex gap-2">
+            <select
+              name="country_code"
+              aria-label="Country code"
+              value={form.country_code}
+              onChange={update}
+              disabled={isSubmitting}
+              className="h-11 rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {COUNTRY_CODES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <Input
+              id="mobile_number"
+              name="mobile_number"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              placeholder={form.country_code === '+91' ? '9876543210' : 'Mobile number'}
+              value={form.mobile_number}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/[^\d\s-]/g, '');
+                setForm((prev) => ({ ...prev, mobile_number: digits }));
+                if (formError) setFormError('');
+              }}
+              disabled={isSubmitting}
+              className="h-11 flex-1"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="password">Password</Label>
           <div className="relative">
             <Input
@@ -393,6 +447,38 @@ export default function Register() {
             </>
           )}
         </Button>
+
+        {googleEnabled && (
+          <div className="space-y-3 pt-2">
+            <div className="relative flex items-center justify-center text-xs uppercase text-muted-foreground">
+              <span className="w-full border-t border-border" />
+              <span className="bg-background px-2 shrink-0">Or continue with</span>
+              <span className="w-full border-t border-border" />
+            </div>
+            <div className="flex justify-center">
+              <GoogleLogin
+                onSuccess={async (cred) => {
+                  if (!cred?.credential) return;
+                  setIsSubmitting(true);
+                  setFormError('');
+                  try {
+                    await googleLogin(cred.credential);
+                    toast.success('Signed in with Google.');
+                    navigate(landing, { replace: true });
+                  } catch (err) {
+                    const msg = err?.response?.data?.error || 'Google sign-up failed.';
+                    setFormError(msg);
+                    toast.error(msg);
+                  } finally {
+                    setIsSubmitting(false);
+                  }
+                }}
+                onError={() => setFormError('Google sign-in was cancelled or failed.')}
+                text="signup_with"
+              />
+            </div>
+          </div>
+        )}
       </form>
     </AuthShell>
   );

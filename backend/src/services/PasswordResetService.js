@@ -46,7 +46,12 @@ class PasswordResetService {
     const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
 
     try {
-      await EmailService.sendPasswordResetEmail(email, code, resetUrl);
+      await EmailService.sendEmail(
+        email,
+        'Reset your Protocall password',
+        EmailService.getPasswordResetTemplate(user.display_name || user.name || 'there', resetUrl, 30),
+        { userId: user.id, templateKey: 'password_reset' }
+      );
       return { success: true, message: "Password reset email sent successfully." };
     } catch (error) {
       console.error("Failed to send reset email:", error);

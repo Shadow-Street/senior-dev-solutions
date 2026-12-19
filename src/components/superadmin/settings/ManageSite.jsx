@@ -3,7 +3,11 @@ import SettingsForm, { SectionNote } from './SettingsForm';
 // Shown in the public footer, Contact and Contact Support pages, the landing
 // page and as the browser tab title (with the SEO title).
 const FIELDS = [
-  { key: 'site_name', kind: 'text', placeholder: 'Protocall', help: 'Used in the browser tab title, footer and contact pages.' },
+  { key: 'site_name', kind: 'text', placeholder: 'Protocall', help: 'Used in the header, footer and contact pages.' },
+  { key: 'app_title', kind: 'text', placeholder: 'Protocall - Retail Investor Community', help: 'Default application title in browser tabs.' },
+  { key: 'logo_url', kind: 'text', placeholder: '/uploads/logo.png or https://...', help: 'Custom website logo URL (leave blank for default Protocall logo).' },
+  { key: 'favicon_url', kind: 'text', placeholder: '/favicon.png or https://...', help: 'Custom browser tab favicon URL.' },
+  { key: 'primary_color', kind: 'text', placeholder: '#6D28D9', help: 'Primary Cyber Grape theme color in hex (#RRGGBB). Default: #6D28D9.' },
   { key: 'contact_email', kind: 'email', placeholder: 'hello@protocall.in' },
   { key: 'contact_phone', kind: 'tel', placeholder: '+91 98765 43210' },
   { key: 'company_address', kind: 'text', placeholder: 'Bangalore, Karnataka, India' },

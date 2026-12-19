@@ -234,6 +234,19 @@ router.post('/users/:userId/lifetime', async (req, res) => {
       });
       return subscription;
     });
+    try {
+      const grantedUser = await db.User.findByPk(userId, { attributes: ['id', 'email', 'name', 'display_name'] });
+      const plan = await db.SubscriptionPlan.findByPk(body.plan_id, { attributes: ['name'] });
+      if (grantedUser && grantedUser.email) {
+        const EmailService = require('../services/EmailService');
+        EmailService.sendEmail(
+          grantedUser.email,
+          'Congratulations! You have Lifetime Free Access to Protocall',
+          EmailService.getLifetimeAccessTemplate(grantedUser.display_name || grantedUser.name || 'there', plan?.name || 'Premium'),
+          { userId: grantedUser.id, templateKey: 'lifetime_access' }
+        );
+      }
+    } catch { /* best-effort */ }
     return res.status(201).json({ subscription: SubscriptionService.describe(out) });
   } catch (e) {
     return fail(res, e, 'grant the lifetime plan');
@@ -271,6 +284,27 @@ router.delete('/users/:userId/lifetime', async (req, res) => {
     return res.json({ revoked: true, current: currentPlan });
   } catch (e) {
     return fail(res, e, 'revoke the lifetime plan');
+  }
+});
+
+// ------------------------------------------------------------------ campaign config
+router.get('/campaign', async (_req, res) => {
+  try {
+    const LifetimeCampaignService = require('../services/LifetimeCampaignService');
+    const campaign = await LifetimeCampaignService.getCampaign();
+    return res.json(campaign);
+  } catch (e) {
+    return fail(res, e, 'load lifetime campaign settings');
+  }
+});
+
+router.put('/campaign', async (req, res) => {
+  try {
+    const LifetimeCampaignService = require('../services/LifetimeCampaignService');
+    const updated = await LifetimeCampaignService.updateCampaign(req.body || {}, req.user);
+    return res.json(updated);
+  } catch (e) {
+    return res.status(400).json({ error: e.message || 'Could not update campaign settings' });
   }
 });
 

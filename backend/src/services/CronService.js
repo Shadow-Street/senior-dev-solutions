@@ -152,7 +152,15 @@ class CronService {
 
                 // Send notification
                 if (sub.User && sub.User.email) {
-                    // Can send "Subscription Ended" email
+                    EmailService.sendEmail(
+                        sub.User.email,
+                        `Your Protocall ${sub.plan_type || 'Premium'} Plan Has Expired`,
+                        EmailService.getSubscriptionExpiredTemplate(
+                            sub.User.display_name || sub.User.name || 'there',
+                            sub.plan_type || 'Premium'
+                        ),
+                        { userId: sub.user_id, templateKey: 'subscription_expired', dedupeKey: `expired:${sub.id}` }
+                    );
                 }
             }
 

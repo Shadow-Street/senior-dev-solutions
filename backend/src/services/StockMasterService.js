@@ -68,11 +68,11 @@ function normalizeSymbol(symbol) {
     return SYMBOL_RE.test(s) ? s : null;
 }
 
-/** Search text or null: 1-50 chars of letters, digits, space, & . - */
+/** Search text or null: 1-50 chars of letters, digits, space, & . - ^ */
 function normalizeQuery(q) {
     if (typeof q !== 'string') return null;
     const s = q.replace(/\s+/g, ' ').trim();
-    if (!s || s.length > 50 || !/^[A-Za-z0-9 &.-]+$/.test(s)) return null;
+    if (!s || s.length > 50 || !/^[A-Za-z0-9 &.\-^]+$/.test(s)) return null;
     return s.toLowerCase();
 }
 

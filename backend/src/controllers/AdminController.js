@@ -10,7 +10,41 @@ class AdminController {
         try {
             const totalUsers = await db.User.count();
             const activeUsers = await db.User.count({ where: { status: 'active' } });
-            const totalRevenue = await db.RevenueTransaction.sum('amount') || 0;
+            const totalRevenue = await db.RevenueTransaction.sum('amount').catch(() => 0) || 0;
+
+            const safeCount = (model, where) => (model ? model.count({ where }).catch(() => 0) : Promise.resolve(0));
+
+            const [
+                activeSubscriptions,
+                lifetimeUsers,
+                activeAnnouncements,
+                activeAdCampaigns,
+                emailsSent,
+                emailsFailed,
+                emailsSkipped,
+                stockTotal,
+                stockActive,
+                stockNse,
+                stockBse,
+                latestStock,
+                campaign,
+                adsEnabled,
+            ] = await Promise.all([
+                safeCount(db.Subscription, { status: 'active', is_lifetime: { [Op.not]: true } }),
+                safeCount(db.Subscription, { status: 'active', is_lifetime: true }),
+                safeCount(db.Announcement, { is_active: true }),
+                safeCount(db.AdCampaign, { status: 'active' }),
+                safeCount(db.EmailLog, { status: 'sent' }),
+                safeCount(db.EmailLog, { status: 'failed' }),
+                safeCount(db.EmailLog, { status: 'skipped' }),
+                safeCount(db.Stock, {}),
+                safeCount(db.Stock, { is_active: true }),
+                safeCount(db.Stock, { is_active: true, exchange: 'NSE' }),
+                safeCount(db.Stock, { is_active: true, exchange: 'BSE' }),
+                db.Stock ? db.Stock.findOne({ order: [['last_updated', 'DESC']], attributes: ['last_updated'] }).catch(() => null) : Promise.resolve(null),
+                require('../services/LifetimeCampaignService').getCampaign().catch(() => null),
+                require('../utils/adsSetting').isAdsEnabled().catch(() => true),
+            ]);
 
             // Get recent 5 users
             const recentUsers = await db.User.findAll({
@@ -22,6 +56,23 @@ class AdminController {
             res.json({
                 users: { total: totalUsers, active: activeUsers },
                 revenue: { total: totalRevenue },
+                campaign: campaign ? {
+                    enabled: Boolean(campaign.is_enabled),
+                    maxEligibleUsers: campaign.max_eligible_users,
+                    eligibleCount: campaign.eligible_count,
+                    remainingSlots: campaign.remaining_slots,
+                } : { enabled: false, maxEligibleUsers: 0, eligibleCount: 0, remainingSlots: 0 },
+                subscriptions: { active: activeSubscriptions, lifetime: lifetimeUsers },
+                announcements: { active: activeAnnouncements },
+                ads: { enabled: Boolean(adsEnabled), activeCampaigns: activeAdCampaigns },
+                emails: { sent: emailsSent, failed: emailsFailed, skipped: emailsSkipped },
+                stockMaster: {
+                    total: stockTotal,
+                    active: stockActive,
+                    nse: stockNse,
+                    bse: stockBse,
+                    lastUpdated: latestStock?.last_updated || null,
+                },
                 recentUsers
             });
         } catch (error) {

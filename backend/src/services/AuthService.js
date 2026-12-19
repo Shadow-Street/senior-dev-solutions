@@ -10,6 +10,7 @@ const { Op } = require("sequelize");
 const { User, OauthToken, VerificationCode } = require("../models");
 const { effectiveRole } = require("../utils/roles");
 const { accountBlock, accountBlockError } = require("../utils/accountStatus");
+const { validateMobileInput, isMobileTaken } = require("../utils/mobileValidation");
 const SubscriptionService = require("./SubscriptionService");
 
 /**
@@ -269,15 +270,30 @@ class AuthService {
     };
   }
 
-  static async register(email, password, name, role = 'user') {
+  static async register(email, password, name, role = 'user', mobileOpts = {}) {
     const existingUser = await User.findOne({ where: { email } });
     if (existingUser) {
       throw new Error("User already exists");
     }
 
+    let countryCode = null;
+    let mobileNumber = null;
+    if (mobileOpts && mobileOpts.mobile_number) {
+      const check = validateMobileInput(mobileOpts.country_code, mobileOpts.mobile_number);
+      if (!check.ok) throw new Error(check.error);
+      if (await isMobileTaken(User, check.country_code, check.mobile_number)) {
+        throw new Error("This mobile number is already registered with another account");
+      }
+      countryCode = check.country_code;
+      mobileNumber = check.mobile_number;
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = await User.create({
       email,
+      country_code: countryCode,
+      mobile_number: mobileNumber,
+      mobile_verified: false,
       password: hashedPassword,
       name,
       display_name: name,
@@ -368,6 +384,31 @@ class AuthService {
         email_verified: true,
       });
       await SubscriptionService.ensureFreeSubscriptionSafely(user.id);
+      try {
+        const LifetimeCampaignService = require('./LifetimeCampaignService');
+        const grant = await LifetimeCampaignService.claimCampaignSlotIfEligible(user.id);
+        if (grant.granted) {
+          user.is_premium = true;
+          user.lifetime_popup_dismissed = false;
+        }
+        const EmailService = require('./EmailService');
+        EmailService.sendEmail(
+          user.email,
+          'Welcome to Protocall',
+          EmailService.getWelcomeEmailTemplate(user.display_name || user.name || 'there'),
+          { userId: user.id, templateKey: 'welcome', dedupeKey: `welcome:${user.id}` }
+        );
+        if (grant.granted && typeof EmailService.getLifetimeAccessTemplate === 'function') {
+          EmailService.sendEmail(
+            user.email,
+            'Congratulations! You have Lifetime Free Access to Protocall',
+            EmailService.getLifetimeAccessTemplate(user.display_name || user.name || 'there'),
+            { userId: user.id, templateKey: 'lifetime_access', dedupeKey: `lifetime:${user.id}` }
+          );
+        }
+      } catch (err) {
+        console.error('[googleLogin] post-signup hook error:', err.message);
+      }
     } else if (user.google_id) {
       if (user.google_id !== googleId) throw googleError('GOOGLE_ACCOUNT_MISMATCH');
     } else {
@@ -409,12 +450,53 @@ class AuthService {
         name: user.name,
         display_name: user.display_name,
         email: user.email,
+        country_code: user.country_code || null,
+        mobile_number: user.mobile_number || null,
+        mobile_verified: Boolean(user.mobile_verified),
         role: user.role,
         app_role: user.app_role,
         is_premium: user.is_premium,
+        lifetime_popup_dismissed: Boolean(user.lifetime_popup_dismissed),
         profile_image_url: user.profile_image_url,
       },
     };
+  }
+
+  static async linkGoogleAccount(userId, idToken) {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      const err = new Error('Google sign-in is not configured on this server.');
+      err.code = 'GOOGLE_NOT_CONFIGURED';
+      throw err;
+    }
+    let payload;
+    try {
+      const ticket = await getGoogleClient(clientId).verifyIdToken({ idToken, audience: clientId });
+      payload = ticket.getPayload();
+    } catch {
+      const err = new Error('Google sign-in could not be verified. Please try again.');
+      err.code = 'GOOGLE_TOKEN_INVALID';
+      throw err;
+    }
+    if (!payload || !payload.sub || !(payload.email_verified === true || payload.email_verified === 'true')) {
+      const err = new Error('Your Google email address is not verified.');
+      err.code = 'GOOGLE_EMAIL_UNVERIFIED';
+      throw err;
+    }
+
+    const user = await User.findByPk(userId);
+    if (!user) throw new Error('User not found');
+
+    const conflict = await User.findOne({ where: { google_id: payload.sub } });
+    if (conflict && conflict.id !== user.id) {
+      const err = new Error('This Google account is already linked to another user.');
+      err.code = 'GOOGLE_ACCOUNT_MISMATCH';
+      throw err;
+    }
+
+    user.google_id = payload.sub;
+    await user.save();
+    return user;
   }
 }
 

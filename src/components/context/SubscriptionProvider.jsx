@@ -129,6 +129,9 @@ export function SubscriptionProvider({ children }) {
       if (['admin', 'super_admin'].includes(currentUser.app_role)) {
         console.log('🔓 Admin user detected - full access granted');
         setPlanFeatures(['*']); // Wildcard for all features
+        // Staff still see their real plan (e.g. a lifetime grant) on the pricing page.
+        const current = await subscriptionApi.mine().catch(() => null);
+        if (!abortController?.signal?.aborted) setSubscription(current || null);
         setIsLoading(false);
         loadInProgress = false;
         return;

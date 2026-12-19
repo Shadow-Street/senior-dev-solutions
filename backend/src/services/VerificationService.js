@@ -25,6 +25,7 @@ const MAX_ATTEMPTS = 5;
 const PURPOSE = {
   EMAIL: "email_verification",
   RESET: "password_reset",
+  MOBILE: "mobile_verification",
 };
 
 const sha256 = (value) =>
@@ -147,6 +148,21 @@ async function sendPasswordReset(user, resetBaseUrl) {
   return token;
 }
 
+async function sendMobileOtp(user, mobileDisplay) {
+  const code = await issue(user, PURPOSE.MOBILE);
+  await EmailService.sendEmail(
+    user.email,
+    "Your Protocall mobile verification code",
+    EmailService.getOtpTemplate(
+      user.display_name || user.name || "there",
+      code,
+      OTP_TTL_MINUTES,
+      `Confirming mobile number ${mobileDisplay || ""}`
+    )
+  );
+  return code;
+}
+
 module.exports = {
   PURPOSE,
   OTP_TTL_MINUTES,
@@ -158,4 +174,5 @@ module.exports = {
   prune,
   sendRegistrationOtp,
   sendPasswordReset,
+  sendMobileOtp,
 };

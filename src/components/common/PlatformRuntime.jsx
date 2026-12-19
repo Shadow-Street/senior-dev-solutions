@@ -39,10 +39,33 @@ function setMeta(name, content) {
   tag.setAttribute('content', content);
 }
 
+function hexToHslTuple(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) return null;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
+}
+
 export function usePlatformHead(config, pathname) {
   const applied = useRef(null);
   useEffect(() => {
-    const title = (config.seo_meta_title || config.site_name || STATIC_TITLE).trim();
+    const title = (config.seo_meta_title || config.app_title || config.site_name || STATIC_TITLE).trim();
     // Pages that set their own title keep it; only the static default (or the
     // value applied here before) is replaced.
     if (!document.title || document.title === STATIC_TITLE || document.title === applied.current) {
@@ -51,7 +74,37 @@ export function usePlatformHead(config, pathname) {
     }
     setMeta('description', config.seo_meta_description || config.site_description || '');
     setMeta('keywords', config.seo_meta_keywords || '');
-  }, [config.seo_meta_title, config.site_name, config.seo_meta_description, config.site_description, config.seo_meta_keywords, pathname]);
+
+    // Dynamic favicon
+    if (config.favicon_url && typeof document !== 'undefined') {
+      let link = document.head.querySelector('link[rel="icon"]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.href = config.favicon_url;
+    }
+
+    // Dynamic primary theme color
+    const hsl = hexToHslTuple(config.primary_color);
+    if (hsl && typeof document !== 'undefined') {
+      const root = document.documentElement.style;
+      root.setProperty('--primary', hsl);
+      root.setProperty('--ring', hsl);
+      root.setProperty('--sidebar-primary', hsl);
+    }
+  }, [
+    config.seo_meta_title,
+    config.app_title,
+    config.site_name,
+    config.seo_meta_description,
+    config.site_description,
+    config.seo_meta_keywords,
+    config.favicon_url,
+    config.primary_color,
+    pathname,
+  ]);
 }
 
 const readActivity = () => {

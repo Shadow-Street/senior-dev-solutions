@@ -120,7 +120,7 @@ exports.addToWatchlist = async (req, res) => {
 exports.removeFromWatchlist = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { symbol } = req.params;
+        const symbol = typeof req.params.symbol === 'string' ? req.params.symbol.trim().toUpperCase() : '';
 
         const watchlist = await db.Watchlist.findOne({ where: { user_id: userId, is_default: true } });
         if (!watchlist) {
@@ -128,7 +128,7 @@ exports.removeFromWatchlist = async (req, res) => {
         }
 
         let stocks = watchlist.stocks || [];
-        const newStocks = stocks.filter(s => s !== symbol);
+        const newStocks = stocks.filter(s => String(s || '').trim().toUpperCase() !== symbol);
 
         if (newStocks.length !== stocks.length) {
             await db.Watchlist.update(

@@ -130,8 +130,9 @@ export default function MyPortfolio() {
     useEffect(() => {
         const stocks = [];
 
-        if (portfolioData && portfolioData.portfolio_holdings) {
-            portfolioData.portfolio_holdings.forEach((holding) => {
+        const holdings = portfolioData?.PortfolioHoldings || portfolioData?.portfolio_holdings;
+        if (holdings) {
+            holdings.forEach((holding) => {
                 const currentPrice = parseFloat(holding.current_price || holding.avg_buy_price || 0);
                 const quantity = parseFloat(holding.quantity || 0);
                 const avgBuyPrice = parseFloat(holding.avg_buy_price || 0);

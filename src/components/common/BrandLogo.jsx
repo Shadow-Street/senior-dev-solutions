@@ -16,10 +16,11 @@ import logoDarkUrl from "@/assets/brand/protocall-logo-dark.png";
  * Render helper (not a component), following the codebase's no-propTypes
  * style — see renderComingSoonItem in pages/Layout.jsx.
  */
-export function renderBrandLogo(className = "h-9 w-9", label = "", tone = "light") {
+export function renderBrandLogo(className = "h-9 w-9", label = "", tone = "light", customUrl = "") {
+  const src = customUrl || (tone === "dark" ? logoDarkUrl : logoUrl);
   return (
     <img
-      src={tone === "dark" ? logoDarkUrl : logoUrl}
+      src={src}
       alt={label}
       aria-hidden={label ? undefined : true}
       draggable="false"

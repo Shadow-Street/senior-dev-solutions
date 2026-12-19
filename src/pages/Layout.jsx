@@ -31,6 +31,7 @@ import { useSubscription } from "@/components/hooks/useSubscription";
 import DashboardSearch from "@/components/dashboard/DashboardSearch";
 import MarketStatusBadge from "@/components/stocks/MarketStatusBadge";
 import { renderBrandLogo } from "@/components/common/BrandLogo";
+import LifetimeCongratsModal from "@/components/subscription/LifetimeCongratsModal";
 import { usePublicConfig } from "@/lib/platformSettingsApi";
 import { applyNavConfig } from "@/lib/navigationConfig";
 
@@ -73,6 +74,7 @@ const renderComingSoonItem = (item) => {
 function InnerLayout({ children, currentPageName }) {
   const location = useLocation();
   const { user, logout } = useAuth();
+  const publicConfig = usePublicConfig();
   const isAdvisor = user?.app_role === "advisor" || user?.roles?.includes("advisor");
   const navigate = useNavigate();
   const { subscription } = useSubscription();
@@ -149,6 +151,7 @@ function InnerLayout({ children, currentPageName }) {
             instead of pushing the sidebar off-screen.
         */}
         <div className="flex h-dvh w-full overflow-hidden bg-background">
+          <LifetimeCongratsModal />
           <Sidebar className="border-r border-sidebar-border">
             <SidebarHeader className="p-0">
               {/* Logo only, per the client: the mark stands on its own. */}
@@ -156,7 +159,7 @@ function InnerLayout({ children, currentPageName }) {
                 to={createPageUrl("Dashboard")}
                 className="flex min-h-[112px] items-center justify-center bg-sidebar-dark p-4 transition-opacity hover:opacity-90"
               >
-                {renderBrandLogo("h-16 w-16 drop-shadow-[0_0_12px_rgba(109,40,217,0.55)]", "Protocall")}
+                {renderBrandLogo("h-16 w-16 drop-shadow-[0_0_12px_rgba(109,40,217,0.55)]", publicConfig?.site_name || "Protocall", "light", publicConfig?.logo_url)}
               </Link>
             </SidebarHeader>
 

@@ -21,6 +21,8 @@ import StatTile from "@/components/common/StatTile";
 import LiveStockTicker from "../components/stocks/LiveStockTicker";
 import MarketSponsoredRow from "../components/dashboard/MarketSponsoredRow";
 import TopMovers from "../components/dashboard/TopMovers";
+import BreakoutStocks from "../components/dashboard/BreakoutStocks";
+import AnnouncementBanner from "../components/dashboard/AnnouncementBanner";
 import CommunityPollPanel from "../components/dashboard/CommunityPollPanel";
 import QuickActions from "../components/dashboard/QuickActions";
 import StockHeatmap from "../components/dashboard/StockHeatmap";
@@ -255,7 +257,11 @@ export default function Dashboard() {
         {/* ---------- Movers + community poll ---------- */}
         <div className="grid gap-4 sm:gap-5 xl:grid-cols-3">
           <div className="min-w-0 xl:col-span-2">
+            <AnnouncementBanner />
+
             <TopMovers gainers={stats.gainers} losers={stats.losers} isLoading={isLoading} error={marketError} />
+
+            <BreakoutStocks />
           </div>
           <div className="min-w-0">
             <CommunityPollPanel polls={isLoading ? null : stats.polls} />

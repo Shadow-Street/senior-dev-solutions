@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Loader2, MessageSquare, Wallet, Newspaper, AlertCircle } from "lucide-react";
-import { ChatRoom, Pledge, News } from "@/lib/apiClient";
+import { Search, Loader2, MessageSquare, Wallet, Newspaper, AlertCircle, TrendingUp } from "lucide-react";
+import apiClient, { ChatRoom, Pledge, News } from "@/lib/apiClient";
 import { createPageUrl } from "@/utils";
 
 const DEBOUNCE_MS = 350;
@@ -9,6 +9,7 @@ const MIN_QUERY = 2;
 const PER_GROUP = 4;
 
 const GROUPS = [
+  { key: "stocks", label: "Indian Stocks", icon: TrendingUp },
   { key: "pools", label: "Pools", icon: Wallet },
   { key: "rooms", label: "Stock Chat Rooms", icon: MessageSquare },
   { key: "news", label: "Stock News", icon: Newspaper },
@@ -46,9 +47,8 @@ export default function DashboardSearch({ className = "" }) {
     const requestId = ++requestIdRef.current;
     setStatus("loading");
 
-    // Reuses the existing list endpoints; there is no unified search API.
-    // Each source fails independently so one outage cannot blank the whole panel.
-    const [rooms, pools, news] = await Promise.all([
+    const [stockRes, rooms, pools, news] = await Promise.all([
+      apiClient.get("/stocks/master/search", { params: { q: raw.trim(), limit: PER_GROUP } }).then((r) => r.data?.items || []).catch(() => null),
       ChatRoom.list("created_at", 100, 0).catch(() => null),
       Pledge.list("created_at", 100, 0).catch(() => null),
       News.getLatest(30, "business").catch(() => null),
@@ -56,13 +56,21 @@ export default function DashboardSearch({ className = "" }) {
 
     if (requestId !== requestIdRef.current) return; // a newer query superseded this one
 
-    if (rooms === null && pools === null && news === null) {
+    if (stockRes === null && rooms === null && pools === null && news === null) {
       setStatus("error");
       setResults(null);
       return;
     }
 
     setResults({
+      stocks: (Array.isArray(stockRes) ? stockRes : [])
+        .slice(0, PER_GROUP)
+        .map((s) => ({
+          id: s.symbol,
+          title: `${s.symbol}${s.exchange ? ` (${s.exchange})` : ""}`,
+          subtitle: [s.name, s.sector].filter(Boolean).join(" · "),
+          to: `${createPageUrl("ChatRooms")}?stock_symbol=${encodeURIComponent(s.symbol)}`,
+        })),
       pools: (Array.isArray(pools) ? pools : [])
         .filter((p) => matches(needle, p.stock_symbol, p.status, p.pledge_type))
         .slice(0, PER_GROUP)

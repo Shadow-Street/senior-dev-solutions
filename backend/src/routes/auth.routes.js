@@ -9,7 +9,11 @@ const router = express.Router();
 router.post("/login", loginLockout, AuthController.login);
 router.post("/register", registrationGate, AuthController.register);
 router.post("/google", AuthController.googleLogin);
+router.post("/google/link", authenticate, AuthController.linkGoogle);
 router.get("/me", authenticate, AuthController.me);
+router.post("/send-mobile-otp", authenticate, AuthController.sendMobileOtp);
+router.post("/verify-mobile-otp", authenticate, AuthController.verifyMobileOtp);
+router.post("/dismiss-lifetime-popup", authenticate, AuthController.dismissLifetimePopup);
 
 // Token lifecycle. /refresh is deliberately not behind `authenticate`: it is
 // called precisely when the access token has expired.

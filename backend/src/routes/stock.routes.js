@@ -8,6 +8,7 @@ const { FinDataService } = require("../services/FinDataService");
 const { parseSearchQuery } = require("../utils/searchQuery");
 const { StockMaster, StockMasterError } = require("../services/StockMasterService");
 const { IndianApi } = require("../services/IndianApiService");
+const BreakoutService = require("../services/BreakoutService");
 
 const { adminMiddleware, authMiddleware, optionalAuthenticate } = require("../middleware/auth");
 const stockController = createCrudController(db.Stock, {
@@ -28,6 +29,23 @@ const searchLimiter = rateLimit({
 
 // Market Data Routes
 router.get('/market-data', MarketController.getMarketData); // New endpoint for overall market view
+router.get('/breakouts', async (req, res) => {
+  try {
+    const result = await BreakoutService.getBreakouts({
+      exchange: req.query.exchange,
+      signal: req.query.signal,
+      volumeConfirmed: req.query.volumeConfirmed,
+      search: req.query.search,
+      sortBy: req.query.sortBy,
+      sortOrder: req.query.sortOrder,
+      limit: req.query.limit,
+    });
+    return res.json(result);
+  } catch (error) {
+    console.error('[stock.routes] breakouts failed:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
 router.get('/search-live', searchLimiter, MarketController.search); // Live search (Dhan master / providers)
 // IndianAPI end-of-day feeds (ipo, news, week52, ...): last stored snapshot, never a provider call.
 router.get('/feeds/:feed', async (req, res) => {
@@ -111,6 +129,7 @@ router.get('/trending', async (req, res) => {
     const dhanView = FinDataService.getDhanMarketView();
     if (dhanView) return res.json(dhanView.views.trending);
     const stocks = await db.Stock.findAll({
+      where: { is_active: true },
       order: [['volume', 'DESC']],
       limit: 10
     });

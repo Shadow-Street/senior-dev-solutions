@@ -15,6 +15,7 @@ import UserPicker from '../chatrooms/UserPicker';
 import ConfirmActionDialog from '../chatrooms/ConfirmActionDialog';
 import { lifetimeAdminApi, lifetimeErrorMessage } from '@/lib/subscriptionApi';
 import { formatDate } from '@/lib/format';
+import { Switch } from '@/components/ui/switch';
 
 const PAGE_SIZE = 20;
 const label = (v) => (v && typeof v === 'object' ? v.name || v.email : v) || '—';
@@ -78,10 +79,54 @@ export default function LifetimeManager({ permissions = {} }) {
   const [error, setError] = useState(null);
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [historyTarget, setHistoryTarget] = useState(null);
+  const [campaign, setCampaign] = useState({
+    name: 'Early Member Lifetime Free Access',
+    is_enabled: false,
+    max_eligible_users: 100,
+    eligible_count: 0,
+    remaining_slots: 100,
+    plan_id: '',
+    start_date: '',
+    end_date: '',
+  });
+  const [savingCampaign, setSavingCampaign] = useState(false);
 
   useEffect(() => {
     lifetimeAdminApi.eligiblePlans().then(setPlans).catch(() => toast.error('Could not load the plans you can grant.'));
+    lifetimeAdminApi.getCampaign?.()?.then((c) => {
+      if (c) {
+        setCampaign({
+          ...c,
+          plan_id: c.plan_id || '',
+          start_date: c.start_date ? String(c.start_date).slice(0, 10) : '',
+          end_date: c.end_date ? String(c.end_date).slice(0, 10) : '',
+        });
+      }
+    }).catch(() => {});
   }, []);
+
+  const saveCampaign = async () => {
+    setSavingCampaign(true);
+    try {
+      const updated = await lifetimeAdminApi.saveCampaign({
+        ...campaign,
+        max_eligible_users: Number(campaign.max_eligible_users),
+        start_date: campaign.start_date || null,
+        end_date: campaign.end_date || null,
+      });
+      setCampaign({
+        ...updated,
+        plan_id: updated.plan_id || '',
+        start_date: updated.start_date ? String(updated.start_date).slice(0, 10) : '',
+        end_date: updated.end_date ? String(updated.end_date).slice(0, 10) : '',
+      });
+      toast.success('Lifetime campaign settings saved.');
+    } catch (err) {
+      toast.error(err?.response?.data?.error || 'Could not save campaign settings.');
+    } finally {
+      setSavingCampaign(false);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(searchInput.trim()); setPage(1); }, 300);
@@ -135,6 +180,96 @@ export default function LifetimeManager({ permissions = {} }) {
 
   return (
     <div className="space-y-6">
+      <Card className="border-[#6D28D9]/30">
+        <CardHeader>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <InfinityIcon className="h-4 w-4 text-[#6D28D9]" aria-hidden="true" />
+                Registration-Based Lifetime Free Access Campaign
+              </CardTitle>
+              <CardDescription>
+                Automatically grant lifetime free access to the first N registered users within the campaign window.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-3">
+              <Badge variant="outline" className="text-xs">
+                Eligible: {campaign.eligible_count} / {campaign.max_eligible_users} · Remaining: {campaign.remaining_slots}
+              </Badge>
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={Boolean(campaign.is_enabled)}
+                  disabled={!canEdit}
+                  onCheckedChange={(v) => setCampaign((p) => ({ ...p, is_enabled: v }))}
+                />
+                <span className="text-xs font-medium">{campaign.is_enabled ? 'Enabled' : 'Disabled'}</span>
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="space-y-1.5">
+            <Label>Campaign Name</Label>
+            <Input
+              value={campaign.name || ''}
+              disabled={!canEdit}
+              onChange={(e) => setCampaign((p) => ({ ...p, name: e.target.value }))}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Max Eligible Users</Label>
+            <Input
+              type="number"
+              min={1}
+              value={campaign.max_eligible_users}
+              disabled={!canEdit}
+              onChange={(e) => setCampaign((p) => ({ ...p, max_eligible_users: e.target.value }))}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Lifetime Plan</Label>
+            <Select value={campaign.plan_id || ''} disabled={!canEdit} onValueChange={(v) => setCampaign((p) => ({ ...p, plan_id: v }))}>
+              <SelectTrigger><SelectValue placeholder="Choose plan" /></SelectTrigger>
+              <SelectContent>
+                {plans.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Start Date</Label>
+            <Input
+              type="date"
+              value={campaign.start_date || ''}
+              disabled={!canEdit}
+              onChange={(e) => setCampaign((p) => ({ ...p, start_date: e.target.value }))}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>End Date</Label>
+            <div className="flex gap-2">
+              <Input
+                type="date"
+                value={campaign.end_date || ''}
+                disabled={!canEdit}
+                onChange={(e) => setCampaign((p) => ({ ...p, end_date: e.target.value }))}
+              />
+              {canEdit && (
+                <Button
+                  type="button"
+                  disabled={savingCampaign}
+                  className="bg-[#6D28D9] hover:bg-[#5B21B6] text-white shrink-0"
+                  onClick={saveCampaign}
+                >
+                  {savingCampaign ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card className="border-0 shadow-md">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><InfinityIcon className="h-5 w-5 text-protocall-premium-text" aria-hidden="true" /> Grant lifetime access</CardTitle>

@@ -95,8 +95,9 @@ export default function AddInvestmentModal({ open, onClose, onSave, existingInve
   };
 
   const handleSelectStock = (stock) => {
-    setSelectedStock(stock);
-    setSearchTerm(stock.company_name);
+    const companyName = stock.name || stock.company_name || stock.symbol;
+    setSelectedStock({ ...stock, company_name: companyName });
+    setSearchTerm(companyName);
     setSearchedStocks([]);
   };
 
@@ -187,11 +188,14 @@ export default function AddInvestmentModal({ open, onClose, onSave, existingInve
                 <div className="border rounded-md max-h-32 overflow-y-auto">
                   {searchedStocks.map(stock => (
                     <div
-                      key={stock.id}
+                      key={stock.id || stock.symbol}
                       onClick={() => handleSelectStock(stock)}
                       className="p-2 hover:bg-surface-2 cursor-pointer text-sm"
                     >
-                      <span className="font-semibold">{stock.symbol}</span> - {stock.company_name}
+                      <span className="font-semibold">{stock.symbol}</span> - {stock.name || stock.company_name}
+                      {stock.exchange && (
+                        <span className="ml-2 text-xs text-muted-foreground">({stock.exchange})</span>
+                      )}
                     </div>
                   ))}
                 </div>

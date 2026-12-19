@@ -402,8 +402,19 @@ class PaymentController {
                         cancellation_date: new Date(),
                         cancellation_reason: 'Cancelled via Razorpay Dashboard'
                     });
-                    // Notify User
-                    // ...
+                    const subUser = await db.User.findByPk(subscription.user_id);
+                    if (subUser && subUser.email) {
+                        EmailService.sendEmail(
+                            subUser.email,
+                            'Protocall Subscription Cancelled',
+                            EmailService.getSubscriptionCancelledTemplate(
+                                subUser.display_name || subUser.name || 'there',
+                                subscription.end_date || new Date(),
+                                'Cancelled via Razorpay Dashboard'
+                            ),
+                            { userId: subUser.id, templateKey: 'subscription_cancelled', dedupeKey: `cancelled:${subscription.id}` }
+                        );
+                    }
                 }
             } else if (event === 'payment.failed') {
                 const failedEntity = (payload && payload.payment && payload.payment.entity) || {};
@@ -430,7 +441,19 @@ class PaymentController {
                         source: 'razorpay_webhook',
                         description: payload.payment.entity.error_description || 'Payment Failed'
                     });
-                    // Trigger "Payment Failed" email
+                    const failedUser = await db.User.findByPk(userId);
+                    if (failedUser && failedUser.email) {
+                        EmailService.sendEmail(
+                            failedUser.email,
+                            'Protocall Payment Failed - Action Required',
+                            EmailService.getAutopayFailedTemplate(
+                                failedUser.display_name || failedUser.name || 'there',
+                                'Subscription',
+                                payload.payment.entity.error_description || 'Payment could not be processed'
+                            ),
+                            { userId, templateKey: 'payment_failed', dedupeKey: `failed:${paymentId}` }
+                        );
+                    }
                 }
             } else if (event === 'refund.processed') {
                 // Settles the pending/approved RefundRequest and books the ledger if the API path never did.

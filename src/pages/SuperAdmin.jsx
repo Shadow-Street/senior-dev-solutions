@@ -27,7 +27,8 @@ import {
   BarChart3,
   MessagesSquare,
   Megaphone,
-  Briefcase
+  Briefcase,
+  Mail
 } from 'lucide-react';
 
 import DashboardHome from '../components/superadmin/DashboardHome';
@@ -49,6 +50,7 @@ import ChatRoomManagement from '../components/superadmin/ChatRoomManagement';
 import ProductLifecycleManager from '../components/superadmin/ProductLifecycleManager';
 import ActivityLogs from '../components/superadmin/ActivityLogs';
 import AnnouncementManagement from '../components/superadmin/AnnouncementManagement';
+import EmailManagement from '../components/superadmin/EmailManagement';
 import RefundManagement from '../components/superadmin/RefundManagement';
 import FeatureHubContent from '../components/superadmin/FeatureHubContent';
 import EnsureSuperAdminRoles from '../components/superadmin/users/EnsureSuperAdminRoles';
@@ -102,6 +104,7 @@ export default function SuperAdmin() {
     { value: 'ad-management', label: 'Ad Management', icon: Megaphone, description: 'Manage Vendor Ad Campaigns', component: AdManagement, color: 'text-positive' },
     { value: 'events', label: 'Events Management', icon: CalendarDays, description: 'Organize and manage community events', component: EventsManagement, color: 'text-protocall-premium-light' },
     { value: 'announcements', label: 'Announcements', icon: Megaphone, description: 'Manage platform-wide announcements', component: AnnouncementManagement, color: 'text-hold' },
+    { value: 'emails', label: 'Email Notifications', icon: Mail, description: 'SMTP config, templates & delivery logs', component: EmailManagement, color: 'text-primary' },
     { value: 'lifecycle', label: 'Product Lifecycle Manager', icon: TrendingUp, description: 'Manage features, pages, and releases', component: ProductLifecycleManager, color: 'text-primary' },
     { value: 'feature-hub', label: 'Feature Hub Content', icon: Package, description: 'Manage Feature Hub sections & items', component: FeatureHubContent, color: 'text-protocall-premium-text' },
     { value: 'financials', label: 'Financials', icon: DollarSign, description: 'Revenue & Payouts', component: Financials, color: 'text-hold-muted-foreground' },

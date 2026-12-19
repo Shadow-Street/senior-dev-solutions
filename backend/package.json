@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "stocks:import": "node scripts/import_stocks.js",
+    "stocks:refresh": "node scripts/import_stocks.js --refresh",
     "test": "node --test --test-force-exit \"test/**/*.test.js\"",
     "test:coverage": "node --test --test-force-exit --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"test/**/*.test.js\""
   },

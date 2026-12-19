@@ -146,8 +146,12 @@ function validateForumWordList(value) {
  * page and maintenance screen need them before sign-in).
  */
 const DEFINITIONS = [
-  // Site
+  // Site & Branding
   { key: 'site_name', section: 'site', type: 'string', label: 'Platform name', min: 1, max: 80, default: 'Protocall', public: true },
+  { key: 'app_title', section: 'site', type: 'string', label: 'Application title', min: 1, max: 100, default: 'Protocall - Retail Investor Community', public: true },
+  { key: 'logo_url', section: 'site', type: 'asset_url', label: 'Website logo URL', max: 500, default: '', public: true },
+  { key: 'favicon_url', section: 'site', type: 'asset_url', label: 'Favicon URL', max: 500, default: '', public: true },
+  { key: 'primary_color', section: 'site', type: 'color', label: 'Primary theme color', default: '#6D28D9', public: true },
   { key: 'site_description', section: 'site', type: 'string', label: 'Platform description', max: 300, default: "India's largest retail investor community", public: true },
   { key: 'contact_email', section: 'site', type: 'email', label: 'Contact email', default: 'support@protocall.in', public: true },
   { key: 'contact_phone', section: 'site', type: 'phone', label: 'Contact phone', default: '+91-80-4567-8900', public: true },
@@ -277,6 +281,17 @@ function validateValue(def, raw) {
       if (s === '') return { value: '' };
       if (def.type === 'email' && !EMAIL_PATTERN.test(s)) return { error: 'must be a valid email address' };
       if (def.type === 'phone' && !PHONE_PATTERN.test(s)) return { error: 'must be a valid phone number (digits, spaces, +, -, brackets)' };
+      if (def.type === 'color') {
+        if (!/^#[0-9a-fA-F]{6}$/.test(s)) return { error: 'must be a 6-digit hex color like #6D28D9' };
+        return { value: s.toUpperCase() };
+      }
+      if (def.type === 'asset_url') {
+        if (s.startsWith('/')) return { value: s };
+        let u;
+        try { u = new URL(s); } catch { return { error: 'must be a valid /path or https:// URL' }; }
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'must use https:// or a relative /path' };
+        return { value: u.href };
+      }
       if (def.type === 'url') {
         let u;
         try { u = new URL(s); } catch { return { error: 'must be a full https:// address' }; }

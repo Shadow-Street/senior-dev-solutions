@@ -1,58 +1,112 @@
-import React from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ExternalLink } from 'lucide-react';
 import { useAdsEnabled } from '@/components/hooks/useAdsEnabled';
+import apiClient from '@/lib/apiClient';
 
-// Static sample ad - NO DATABASE CALLS
-const sampleAd = {
-  id: 'sample-1',
+const FALLBACK_SPONSORED = {
+  id: null,
   title: 'Invest Smart with Zero Brokerage',
   description: 'Open your demat account today and start trading with zero commission.',
   creative_url: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?w=400&h=300&fit=crop',
-  cta_link: '#',
+  cta_link: '/Subscription',
 };
 
-export default function AdDisplay({ placement = 'dashboard', userContext = null, className = "" }) {
-  // Global switch: renders nothing (no wrapper, no spacing) unless ads are known to be on.
+export default function AdDisplay({ placement = 'dashboard', userContext = null, className = '' }) {
   const adsEnabled = useAdsEnabled();
-  const handleAdClick = () => {
-    window.open(sampleAd.cta_link, '_blank', 'noopener,noreferrer');
-  };
+  const [ad, setAd] = useState(null);
+  const trackedRef = useRef(null);
+
+  useEffect(() => {
+    if (!adsEnabled) {
+      setAd(null);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await apiClient.get('/ads/campaigns/active', {
+          params: { placement },
+        });
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : [];
+        if (list.length === 0) {
+          setAd(null);
+          return;
+        }
+        const idx = Math.floor(Math.random() * list.length);
+        setAd(list[idx]);
+      } catch {
+        if (!cancelled) setAd(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adsEnabled, placement, userContext]);
+
+  useEffect(() => {
+    if (!adsEnabled || !ad?.id || trackedRef.current === ad.id) return;
+    trackedRef.current = ad.id;
+    apiClient.post(`/ads/campaigns/${ad.id}/track`, { event: 'impression' }).catch(() => {});
+  }, [adsEnabled, ad]);
 
   if (!adsEnabled) return null;
 
+  const activeAd = ad || FALLBACK_SPONSORED;
+  const title = activeAd.title || activeAd.name || 'Sponsored';
+  const imageUrl = activeAd.creative_url || (Array.isArray(activeAd.creative_urls) ? activeAd.creative_urls[0] : '');
+  const ctaLink = activeAd.cta_link || '#';
+
+  const handleAdClick = () => {
+    if (activeAd.id) {
+      apiClient.post(`/ads/campaigns/${activeAd.id}/track`, { event: 'click' }).catch(() => {});
+    }
+    if (ctaLink && ctaLink !== '#') {
+      window.open(ctaLink, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   return (
-    <Card className={`overflow-hidden border border-border bg-card shadow-lg hover:shadow-xl transition-shadow duration-300 ${className}`}>
+    <Card className={`overflow-hidden border border-border bg-card shadow-sm hover:shadow-md transition-shadow duration-300 ${className}`}>
       <CardContent className="p-0">
-        <div className="relative">
-          <img 
-            src={sampleAd.creative_url} 
-            alt={sampleAd.title}
-            className="w-full h-48 object-cover"
-          />
-          <div className="absolute top-2 left-2">
-            <span className="bg-protocall-ink/70 text-white text-xs px-2 py-1 rounded">
+        {imageUrl && (
+          <div className="relative">
+            <img
+              src={imageUrl}
+              alt={title}
+              className="w-full h-44 object-cover"
+            />
+            <div className="absolute top-2 left-2">
+              <span className="bg-black/70 text-white text-[10px] uppercase tracking-wider px-2 py-0.5 rounded">
+                Sponsored
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="p-4">
+          {!imageUrl && (
+            <span className="inline-block bg-muted text-muted-foreground text-[10px] uppercase tracking-wider px-2 py-0.5 rounded mb-2">
               Sponsored
             </span>
-          </div>
-        </div>
-        
-        <div className="p-4">
-          <h3 className="font-semibold text-lg mb-2 line-clamp-2 text-foreground">
-            {sampleAd.title}
+          )}
+          <h3 className="font-semibold text-base mb-1.5 line-clamp-2 text-foreground">
+            {title}
           </h3>
-          {sampleAd.description && (
-            <p className="text-subtle text-sm mb-4 line-clamp-3">
-              {sampleAd.description}
+          {activeAd.description && (
+            <p className="text-subtle text-xs mb-3 line-clamp-3">
+              {activeAd.description}
             </p>
           )}
-          
-          <Button 
+
+          <Button
             onClick={handleAdClick}
-            className="w-full bg-gradient-to-r from-protocall-blue to-protocall-grape text-white hover:from-protocall-deep hover:to-protocall-grape"
+            className="w-full bg-[#6D28D9] hover:bg-[#5B21B6] text-white"
+            size="sm"
           >
-            <ExternalLink className="w-4 h-4 mr-2" />
+            <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
             Learn More
           </Button>
         </div>

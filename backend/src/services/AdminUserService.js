@@ -29,7 +29,7 @@ const TOMBSTONE_DOMAIN = 'deleted.protocall.invalid';
 const TOMBSTONE_PATTERN = `deleted-%@${TOMBSTONE_DOMAIN}`;
 const isTombstone = (user) => Boolean(user && typeof user.email === 'string' && user.email.endsWith(`@${TOMBSTONE_DOMAIN}`));
 
-const LIST_ATTRIBUTES = ['id', 'name', 'display_name', 'email', 'app_role', 'role', 'status', 'profile_image_url', 'email_verified', 'created_at'];
+const LIST_ATTRIBUTES = ['id', 'name', 'display_name', 'email', 'country_code', 'mobile_number', 'mobile_verified', 'app_role', 'role', 'status', 'profile_image_url', 'email_verified', 'created_at'];
 const STATUSES = ['active', 'inactive', 'suspended', 'banned', 'pending'];
 const STAFF_SANCTION_TARGETS = new Set(['admin', 'sub_admin', 'super_admin']);
 const DEFAULT_TRUST = 50;
@@ -219,6 +219,29 @@ async function editDetails(actor, id, body = {}, context) {
       const clash = await db.User.findOne({ where: { email } });
       if (clash && String(clash.id) !== String(target.id)) throw new AccessError(409, 'Another account already uses that email.');
       patch.email = email;
+    }
+  }
+  if (body.mobile_number !== undefined || body.country_code !== undefined) {
+    const rawMobile = body.mobile_number !== undefined ? body.mobile_number : target.mobile_number;
+    const rawCc = body.country_code !== undefined ? body.country_code : target.country_code;
+    if (String(rawMobile || '').trim() === '') {
+      if (target.mobile_number) {
+        patch.mobile_number = null;
+        patch.country_code = null;
+        patch.mobile_verified = false;
+      }
+    } else {
+      const { validateMobileInput, isMobileTaken } = require('../utils/mobileValidation');
+      const check = validateMobileInput(rawCc, rawMobile);
+      if (!check.ok) throw new AccessError(400, check.error);
+      if (await isMobileTaken(db.User, check.country_code, check.mobile_number, target.id)) {
+        throw new AccessError(409, 'Another account already uses that mobile number.');
+      }
+      if (check.country_code !== target.country_code) patch.country_code = check.country_code;
+      if (check.mobile_number !== target.mobile_number) {
+        patch.mobile_number = check.mobile_number;
+        patch.mobile_verified = false;
+      }
     }
   }
   if (!Object.keys(patch).length) return { user: { id: target.id }, changed: [] };
